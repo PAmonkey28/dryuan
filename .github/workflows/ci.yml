@@ -1,0 +1,35 @@
+# 每次 push / pull request 自動執行測試
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  chromium:
+    name: 測試（Chromium，含觸控模擬）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.49.1
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:unit
+      - run: npm run test:e2e
+
+  webkit:
+    name: 測試（WebKit／Safari 引擎，實驗性）
+    runs-on: ubuntu-latest
+    # Linux 上的 WebKit 與 iPad Safari 不完全相同；此工作僅供參考，失敗不阻擋合併
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.49.1
+      - run: npx playwright install --with-deps webkit
+      - run: npm run test:e2e
+        env:
+          APS_BROWSER: webkit
