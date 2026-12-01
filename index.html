@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- 隱私保護：禁止任何網路連線（connect-src 'none'），照片無法被上傳 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Photo Studio">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-180.png">
+  <title>Aesthetic Photo Studio</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+      <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+      <symbol id="i-side" viewBox="0 0 24 24"><rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/></symbol>
+      <symbol id="i-stack" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="8" rx="1.5"/><rect x="5" y="13" width="14" height="8" rx="1.5"/></symbol>
+      <symbol id="i-slider" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M12 3v18"/><path d="m9.5 10-2 2 2 2M14.5 10l2 2-2 2"/></symbol>
+      <symbol id="i-overlay" viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="12" rx="1.5"/><rect x="9" y="9" width="12" height="12" rx="1.5" stroke-dasharray="2.5 2"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7.5 7.5 4.5-4.5 4.5 4.5"/><path d="M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r=".6" fill="currentColor"/></symbol>
+      <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></symbol>
+      <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 8"/></symbol>
+      <symbol id="i-adjust" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></symbol>
+      <symbol id="i-layout" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 16h16"/></symbol>
+      <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
+      <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 12 4 4-4 4"/><path d="M21 16H7"/></symbol>
+      <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app" id="app">
+    <header class="toolbar">
+      <div class="toolbar-group">
+        <span class="app-title"><span class="app-title-main">Photo Studio</span><span class="app-title-sub">術前術後比較</span></span>
+      </div>
+      <div class="toolbar-group">
+        <button class="icon-btn" id="btn-undo" title="復原 (⌘Z)" aria-label="復原"><svg><use href="#i-undo"/></svg></button>
+        <button class="icon-btn" id="btn-redo" title="重做 (⇧⌘Z)" aria-label="重做"><svg><use href="#i-redo"/></svg></button>
+      </div>
+      <div class="segmented mode-switch" role="tablist" aria-label="比較模式" id="mode-switch">
+        <button role="tab" data-mode="side" title="左右並排"><svg><use href="#i-side"/></svg><span>並排</span></button>
+        <button role="tab" data-mode="stack" title="上下排列"><svg><use href="#i-stack"/></svg><span>上下</span></button>
+        <button role="tab" data-mode="slider" title="滑動比較"><svg><use href="#i-slider"/></svg><span>滑動</span></button>
+        <button role="tab" data-mode="overlay" title="半透明疊合"><svg><use href="#i-overlay"/></svg><span>疊合</span></button>
+      </div>
+      <div class="toolbar-group">
+        <button class="icon-btn" id="btn-info" title="拍攝標準化提醒" aria-label="拍攝標準化提醒"><svg><use href="#i-info"/></svg></button>
+        <button class="icon-btn" id="btn-theme" title="切換外觀（自動／淺色／深色）" aria-label="切換外觀"><svg><use href="#i-theme"/></svg></button>
+        <button class="btn primary" id="btn-export-quick"><svg><use href="#i-export"/></svg><span>輸出</span></button>
+      </div>
+    </header>
+
+    <main class="workspace" id="workspace">
+      <div class="canvas-wrap" id="canvas-wrap">
+        <canvas id="preview" aria-label="術前術後比較預覽。單指拖曳移動照片，雙指縮放。"></canvas>
+      </div>
+      <div class="canvas-hud" id="hud">
+        <div class="hud-item" data-show-mode="overlay">
+          <label for="hud-opacity">術後透明度</label>
+          <input type="range" id="hud-opacity" min="0" max="1" step="0.01" data-path="overlay.opacity" data-type="number">
+          <output data-out="overlay.opacity" data-format="percent"></output>
+        </div>
+        <div class="hud-item" data-show-shared>
+          <span class="hud-label">拖曳調整</span>
+          <div class="segmented small" data-active-switch>
+            <button data-key="before">術前</button>
+            <button data-key="after">術後</button>
+          </div>
+        </div>
+      </div>
+      <p class="disclaimer" id="disclaimer">照片對齊只能補償位置、大小與旋轉，無法消除拍攝角度、距離、光線與透視造成的差異。影像比較不代表客觀療效或醫療診斷。</p>
+      <div class="drop-overlay" id="drop-overlay"><div>放開以匯入照片</div></div>
+    </main>
+
+    <aside class="panel" id="panel">
+      <nav class="panel-tabs" role="tablist" aria-label="設定面板">
+        <button role="tab" data-tab="photos"><svg><use href="#i-photo"/></svg><span>照片</span></button>
+        <button role="tab" data-tab="adjust"><svg><use href="#i-adjust"/></svg><span>調整</span></button>
+        <button role="tab" data-tab="guides"><svg><use href="#i-grid"/></svg><span>輔助線</span></button>
+        <button role="tab" data-tab="layout"><svg><use href="#i-layout"/></svg><span>版型</span></button>
+        <button role="tab" data-tab="text"><svg><use href="#i-text"/></svg><span>文字</span></button>
+        <button role="tab" data-tab="export"><svg><use href="#i-export"/></svg><span>輸出</span></button>
+      </nav>
+
+      <div class="panel-body">
+        <!-- 照片 -->
+        <section class="panel-section" data-section="photos">
+          <h2>照片匯入</h2>
+          <div class="import-grid">
+            <div class="import-card" data-import="before">
+              <div class="import-head"><span class="tag tag-before">術前 Before</span></div>
+              <div class="thumb" data-thumb="before"><span>拖曳照片到此<br>或點下方按鈕</span></div>
+              <div class="import-meta" data-meta="before"></div>
+              <div class="btn-row">
+                <button class="btn" data-pick="before">選擇照片</button>
+                <button class="btn ghost" data-clear="before">清除</button>
+              </div>
+            </div>
+            <div class="import-card" data-import="after">
+              <div class="import-head"><span class="tag tag-after">術後 After</span></div>
+              <div class="thumb" data-thumb="after"><span>拖曳照片到此<br>或點下方按鈕</span></div>
+              <div class="import-meta" data-meta="after"></div>
+              <div class="btn-row">
+                <button class="btn" data-pick="after">選擇照片</button>
+                <button class="btn ghost" data-clear="after">清除</button>
+              </div>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn" id="btn-swap"><svg><use href="#i-swap"/></svg>交換術前／術後</button>
+            <button class="btn" id="btn-demo">載入示範圖片</button>
+          </div>
+          <p class="note">支援 JPEG、PNG、WebP。照片只在此裝置的瀏覽器中處理，不會上傳、不會自動儲存；關閉頁面後即清除。</p>
+          <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" hidden>
+        </section>
+
+        <!-- 調整 -->
+        <section class="panel-section" data-section="adjust">
+          <h2>影像調整與對齊</h2>
+          <div class="field">
+            <span class="field-label">調整對象</span>
+            <div class="segmented full" data-active-switch>
+              <button data-key="before">術前</button>
+              <button data-key="after">術後</button>
+            </div>
+          </div>
+          <label class="switch-row">
+            <span><svg class="inline-icon"><use href="#i-link"/></svg>同步縮放及移動兩張照片</span>
+            <input type="checkbox" class="switch" data-path="sync" data-type="bool">
+          </label>
+
+          <div class="field">
+            <div class="field-head"><label for="zoom">縮放</label><output data-out="photo.zoom" data-format="zoom"></output></div>
+            <div class="stepper-row">
+              <button class="step" data-step="zoom" data-delta="-0.05" aria-label="縮小">−</button>
+              <input type="range" id="zoom" min="0.2" max="5" step="0.01" data-photo="zoom">
+              <button class="step" data-step="zoom" data-delta="0.05" aria-label="放大">＋</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-head"><label for="rotation">旋轉</label><output data-out="photo.rotation" data-format="deg"></output></div>
+            <input type="range" id="rotation" min="-45" max="45" step="0.1" data-photo="rotation">
+            <div class="btn-row tight">
+              <button class="step" data-step="rotation" data-delta="-1">−1°</button>
+              <button class="step" data-step="rotation" data-delta="-0.1">−0.1°</button>
+              <button class="step" data-step="rotation" data-delta="0.1">+0.1°</button>
+              <button class="step" data-step="rotation" data-delta="1">+1°</button>
+              <button class="step" data-step="rotation" data-delta="-90" title="逆時針 90°">⟲90°</button>
+              <button class="step" data-step="rotation" data-delta="90" title="順時針 90°">⟳90°</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field-label">微調位置</span>
+            <div class="nudge-pad">
+              <button class="step" data-nudge="0,-1" aria-label="上移">↑</button>
+              <button class="step" data-nudge="-1,0" aria-label="左移">←</button>
+              <button class="step" data-nudge="1,0" aria-label="右移">→</button>
+              <button class="step" data-nudge="0,1" aria-label="下移">↓</button>
+            </div>
+            <p class="note">也可直接在畫面上單指拖曳、雙指縮放；鍵盤方向鍵每次移動 1 單位（按住 Shift 為 10）。</p>
+          </div>
+
+          <details class="field" id="crop-details">
+            <summary>裁切顯示範圍</summary>
+            <div class="crop-grid">
+              <label>上 <input type="range" min="0" max="0.45" step="0.005" data-crop="t"></label>
+              <label>下 <input type="range" min="0" max="0.45" step="0.005" data-crop="b"></label>
+              <label>左 <input type="range" min="0" max="0.45" step="0.005" data-crop="l"></label>
+              <label>右 <input type="range" min="0" max="0.45" step="0.005" data-crop="r"></label>
+            </div>
+            <p class="note">裁切只遮住照片邊緣，不會改變已完成的對齊位置。</p>
+          </details>
+
+          <div class="field">
+            <span class="field-label">照片填入方式</span>
+            <div class="segmented full" data-choice="fit">
+              <button data-value="contain">完整顯示</button>
+              <button data-value="cover">填滿格子</button>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn" id="btn-reset-active"><svg><use href="#i-reset"/></svg>恢復此照片</button>
+            <button class="btn ghost" id="btn-reset-both">兩張都恢復</button>
+          </div>
+        </section>
+
+        <!-- 輔助線 -->
+        <section class="panel-section" data-section="guides">
+          <h2>對齊輔助</h2>
+          <label class="switch-row"><span>九宮格</span><input type="checkbox" class="switch" data-path="guides.grid" data-type="bool"></label>
+          <label class="switch-row"><span>水平及垂直中心線</span><input type="checkbox" class="switch" data-path="guides.center" data-type="bool"></label>
+          <div class="field">
+            <span class="field-label">可移動參考線</span>
+            <div class="btn-row">
+              <button class="btn" id="btn-guide-h">＋ 水平線</button>
+              <button class="btn" id="btn-guide-v">＋ 垂直線</button>
+              <button class="btn ghost" id="btn-guide-clear">全部清除</button>
+            </div>
+            <p class="note">直接在畫面上拖曳藍色參考線，對準眼睛、鼻尖、下巴等解剖標記；拖出畫面邊緣即可刪除。</p>
+          </div>
+          <label class="switch-row"><span>輸出圖片時包含輔助線</span><input type="checkbox" class="switch" data-path="guides.export" data-type="bool"></label>
+        </section>
+
+        <!-- 版型 -->
+        <section class="panel-section" data-section="layout">
+          <h2>版型</h2>
+          <div class="field">
+            <span class="field-label">輸出比例</span>
+            <div class="chip-row" data-choice="aspect">
+              <button data-value="1:1">1:1<small>正方形</small></button>
+              <button data-value="4:5">4:5<small>IG 貼文</small></button>
+              <button data-value="9:16">9:16<small>手機直式</small></button>
+              <button data-value="16:9">16:9<small>簡報</small></button>
+              <button data-value="3:2">3:2<small>攝影</small></button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label">背景顏色</span>
+            <div class="swatch-row" data-choice="style.bg">
+              <button data-value="#ffffff" style="--sw:#ffffff" aria-label="白色"></button>
+              <button data-value="#f2f2f7" style="--sw:#f2f2f7" aria-label="淺灰"></button>
+              <button data-value="#8e8e93" style="--sw:#8e8e93" aria-label="中灰"></button>
+              <button data-value="#2c2c2e" style="--sw:#2c2c2e" aria-label="深灰"></button>
+              <button data-value="#000000" style="--sw:#000000" aria-label="黑色"></button>
+              <input type="color" data-path="style.bg" data-type="string" aria-label="自訂背景顏色">
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-head"><label for="gap">照片間距</label><output data-out="style.gap" data-format="percent1"></output></div>
+            <input type="range" id="gap" min="0" max="0.08" step="0.0025" data-path="style.gap" data-type="number">
+          </div>
+          <div class="field" data-show-mode="slider">
+            <div class="field-head"><label for="slider-pos">分隔線位置</label><output data-out="slider.pos" data-format="percent"></output></div>
+            <input type="range" id="slider-pos" min="0" max="1" step="0.005" data-path="slider.pos" data-type="number">
+          </div>
+          <div class="field" data-show-mode="overlay">
+            <div class="field-head"><label for="opacity">術後照片透明度</label><output data-out="overlay.opacity" data-format="percent"></output></div>
+            <input type="range" id="opacity" min="0" max="1" step="0.01" data-path="overlay.opacity" data-type="number">
+          </div>
+        </section>
+
+        <!-- 文字 -->
+        <section class="panel-section" data-section="text">
+          <h2>文字與 Logo</h2>
+          <label class="switch-row"><span>顯示文字</span><input type="checkbox" class="switch" data-path="text.show" data-type="bool"></label>
+          <div class="form-grid">
+            <label>術前標籤<input type="text" data-path="text.beforeLabel" data-type="string" maxlength="30"></label>
+            <label>術後標籤<input type="text" data-path="text.afterLabel" data-type="string" maxlength="30"></label>
+            <label>術前日期<input type="date" data-path="text.beforeDate" data-type="string"></label>
+            <label>術後日期<input type="date" data-path="text.afterDate" data-type="string"></label>
+            <label class="span2">手術或療程名稱<input type="text" data-path="text.procedure" data-type="string" maxlength="60" placeholder="例如：下眼瞼整形（眼袋）"></label>
+            <label class="span2">術後追蹤時間<input type="text" data-path="text.followUp" data-type="string" maxlength="40" placeholder="例如：術後三個月" list="followup-list"></label>
+            <datalist id="followup-list">
+              <option value="術後一週"><option value="術後一個月"><option value="術後三個月"><option value="術後六個月"><option value="術後一年">
+            </datalist>
+          </div>
+          <div class="field">
+            <span class="field-label">診所 Logo</span>
+            <div class="btn-row">
+              <button class="btn" id="btn-logo">選擇 Logo 圖片</button>
+              <button class="btn ghost" id="btn-logo-clear">移除</button>
+            </div>
+            <input type="file" id="logo-input" accept="image/png,image/jpeg,image/webp" hidden>
+            <div class="chip-row compact" data-choice="logo.position">
+              <button data-value="tl">左上</button><button data-value="tr">右上</button>
+              <button data-value="bl">左下</button><button data-value="br">右下</button>
+            </div>
+            <div class="field-head"><label for="logo-size">Logo 大小</label><output data-out="logo.size" data-format="percent"></output></div>
+            <input type="range" id="logo-size" min="0.05" max="0.45" step="0.01" data-path="logo.size" data-type="number">
+            <p class="note">建議使用透明背景的 PNG。</p>
+          </div>
+        </section>
+
+        <!-- 輸出 -->
+        <section class="panel-section" data-section="export">
+          <h2>輸出圖片</h2>
+          <div class="field">
+            <span class="field-label">檔案格式</span>
+            <div class="segmented full" data-local-choice="format">
+              <button data-value="jpeg">JPEG</button>
+              <button data-value="png">PNG</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label">解析度（長邊）</span>
+            <div class="segmented full" data-local-choice="longEdge">
+              <button data-value="1080">1080 px</button>
+              <button data-value="1920">1920 px</button>
+              <button data-value="2560">2560 px</button>
+            </div>
+            <p class="note" id="export-size-note"></p>
+          </div>
+          <button class="btn primary block" id="btn-export"><svg><use href="#i-export"/></svg>產生圖片</button>
+          <ul class="note-list">
+            <li>輸出結果與預覽畫面的裁切、縮放、旋轉及排列相同；滑動與疊合模式會依目前畫面產生靜態圖片。</li>
+            <li>輸出圖片為重新繪製的新檔案，不含原始照片的 EXIF、拍攝地點（GPS）等資訊，也不會修改原始照片。</li>
+            <li>對外發布臨床照片前，請確認已取得病人書面同意並符合相關醫療廣告法規。</li>
+          </ul>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 輸出結果 -->
+  <dialog class="sheet" id="export-dialog">
+    <div class="sheet-head">
+      <h2>輸出完成</h2>
+      <button class="icon-btn" data-close aria-label="關閉"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="export-preview"><img id="export-img" alt="輸出圖片預覽"></div>
+    <p class="note center" id="export-info"></p>
+    <div class="btn-row center">
+      <button class="btn primary" id="btn-share"><svg><use href="#i-share"/></svg>分享／儲存到照片</button>
+      <button class="btn" id="btn-download"><svg><use href="#i-export"/></svg>下載檔案</button>
+    </div>
+    <p class="note center">若按鈕無法使用：在 iPad / iPhone 上<strong>長按上方圖片</strong>，選擇「加入『照片』」或「分享」。</p>
+  </dialog>
+
+  <!-- 拍攝標準化提醒 -->
+  <dialog class="sheet" id="info-dialog">
+    <div class="sheet-head">
+      <h2>臨床照片標準化提醒</h2>
+      <button class="icon-btn" data-close aria-label="關閉"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="info-body">
+      <p>本工具是<strong>臨床照片紀錄與比較工具</strong>，不提供美肌、瘦臉、磨皮或改變外型的功能，術前術後照片也不會套用不同的濾鏡。</p>
+      <h3>拍攝時請盡量保持一致</h3>
+      <ul>
+        <li><strong>角度</strong>：正面、45° 斜面、90° 側面分別比較；頭部維持法蘭克福水平面（耳屏–眶下緣連線水平）。</li>
+        <li><strong>距離與焦距</strong>：相同拍攝距離、相同鏡頭倍率（例如固定 2× 或 50–100 mm 等效焦距），避免廣角變形。</li>
+        <li><strong>光源</strong>：相同燈光位置、色溫與亮度，避免頂光造成眼袋陰影加深或閃光燈抹平細節。</li>
+        <li><strong>表情與姿勢</strong>：相同表情（放鬆、閉口）、眼睛直視前方；抽脂部位維持相同站姿與呼吸狀態。</li>
+        <li><strong>其他</strong>：相同背景、無化妝、頭髮固定；植髮照片注意髮型、濕髮與否及拍攝距離一致。</li>
+      </ul>
+      <h3>對齊的限制</h3>
+      <p>本工具的縮放、移動、旋轉只能補償「平面」上的差異，<strong>無法修正</strong>不同拍攝角度、鏡頭距離所造成的透視差異（例如鼻子比例、臉頰寬度）。</p>
+      <h3>判讀注意</h3>
+      <p>影像差異會受拍攝條件影響，<strong>不應直接解讀為客觀療效或醫療診斷</strong>。臨床評估請搭配理學檢查與病歷紀錄。</p>
+      <h3>隱私</h3>
+      <p>照片只在此裝置的瀏覽器內處理；本 App 不連接任何伺服器或影像分析 API，也不會自動儲存照片。</p>
+    </div>
+    <div class="btn-row center">
+      <label class="check"><input type="checkbox" id="info-dont-show"> 下次開啟時不再顯示</label>
+      <button class="btn primary" data-close>我已了解</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

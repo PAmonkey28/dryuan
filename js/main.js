@@ -1,0 +1,523 @@
+/**
+ * main.js — App 啟動與各模組組裝
+ *
+ *   store（狀態＋復原）──▶ render（預覽 Canvas）
+ *        ▲                    │
+ *        │                    ▼
+ *   panel / interaction ◀── 使用者操作
+ */
+import { fitAspect, exportSize, MODES } from './core/layout.js';
+import {
+  addGuide, clearImage, createInitialState, nudge, resetPhoto, setImage, setPath, swapPhotos, TRANSIENT_KEYS,
+} from './core/state.js';
+import { createStore } from './core/store.js';
+import { createDemoImage } from './io/demoImages.js';
+import { canShareFile, downloadBlob, exportComposition, renderToCanvas, shareFile } from './io/exporter.js';
+import { ACCEPT_ATTR, loadImageFile } from './io/imageLoader.js';
+import { renderComposition } from './render/renderer.js';
+import { attachInteraction } from './ui/interaction.js';
+import { bindPanel } from './ui/panel.js';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+/* ---------------- 影像登錄表 ----------------
+ * 照片資料（大型 Canvas）放在記憶體中的 Map，不放進 state；
+ * state 只記錄照片 ID，因此復原/重做（含交換、清除）都很輕量。
+ * 另外為每張照片做一份「預覽用縮小版」，讓 iPad 拖曳時更流暢。 */
+const images = new Map();
+const previewImages = new Map();
+const PREVIEW_MAX_EDGE = 2048;
+let imageSeq = 0;
+
+function registerImage(img) {
+  const id = `img${++imageSeq}`;
+  images.set(id, img);
+  const scale = Math.min(1, PREVIEW_MAX_EDGE / Math.max(img.width, img.height));
+  if (scale < 1) {
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img.canvas, 0, 0, c.width, c.height);
+    previewImages.set(id, { canvas: c, width: img.width, height: img.height });
+  }
+  return id;
+}
+const getImage = (id) => (id && images.get(id)) || null;
+const getPreviewImage = (id) => (id && (previewImages.get(id) || images.get(id))) || null;
+
+/* ---------------- 狀態 ---------------- */
+const store = createStore(createInitialState(), { transientKeys: TRANSIENT_KEYS });
+const exportOpts = { format: 'jpeg', longEdge: 1920 };
+
+/* ---------------- 預覽畫布 ---------------- */
+const canvas = $('#preview');
+const wrap = $('#canvas-wrap');
+let layout = null;
+let activeGuideId = null;
+let renderQueued = false;
+
+function sizeCanvas() {
+  const cs = getComputedStyle(wrap);
+  const availW = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const availH = wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const { width, height } = fitAspect(store.state.aspect, Math.max(50, availW), Math.max(50, availH));
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  const pw = Math.round(width * dpr);
+  const ph = Math.round(height * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
+}
+
+function isDarkUI() {
+  const t = document.documentElement.dataset.theme;
+  return t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches);
+}
+
+function render() {
+  renderQueued = false;
+  sizeCanvas();
+  const ctx = canvas.getContext('2d');
+  const s = store.state;
+  layout = renderComposition(ctx, canvas.width, canvas.height, s, getPreviewImage, {
+    preview: true,
+    hair: canvas.width / parseFloat(canvas.style.width || canvas.width),
+    darkUI: isDarkUI(),
+    logo: getImage(s.logo.imageId),
+    activeGuideId,
+    showActive: !!(getImage(s.photos.before.imageId) && getImage(s.photos.after.imageId)),
+  });
+}
+function requestRender() {
+  if (!renderQueued) {
+    renderQueued = true;
+    requestAnimationFrame(render);
+  }
+}
+
+/* ---------------- 介面同步 ---------------- */
+const panelRoot = document.body;
+const panel = bindPanel(panelRoot, { store, onActiveChange: setActive });
+
+function setActive(key) {
+  if (store.state.active === key) return;
+  store.set({ ...store.state, active: key }, { commit: false, reason: 'active' });
+}
+
+const thumbCache = { before: null, after: null };
+function syncThumbs(s) {
+  for (const key of ['before', 'after']) {
+    const id = s.photos[key].imageId;
+    if (thumbCache[key] === id) continue;
+    thumbCache[key] = id;
+    const box = $(`[data-thumb="${key}"]`);
+    const meta = $(`[data-meta="${key}"]`);
+    const img = getImage(id);
+    box.textContent = '';
+    if (!img) {
+      box.innerHTML = '<span>拖曳照片到此<br>或點下方按鈕</span>';
+      meta.textContent = '';
+      continue;
+    }
+    const t = document.createElement('canvas');
+    const k = Math.min(1, 240 / Math.max(img.width, img.height));
+    t.width = Math.round(img.width * k);
+    t.height = Math.round(img.height * k);
+    t.getContext('2d').drawImage(img.canvas, 0, 0, t.width, t.height);
+    t.style.cssText = 'max-width:100%;max-height:100%';
+    box.appendChild(t);
+    const notes = [`${img.originalWidth}×${img.originalHeight}`];
+    if (img.orientation > 1) notes.push(`EXIF 方向 ${img.orientation} 已轉正`);
+    if (img.downscaled) notes.push(`已縮為 ${img.width}×${img.height} 處理`);
+    meta.textContent = `${img.name} · ${notes.join(' · ')}`;
+  }
+}
+
+function syncUI(s) {
+  panel.sync(s);
+  $$('#mode-switch button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === s.mode)));
+  $('#btn-undo').disabled = !store.canUndo();
+  $('#btn-redo').disabled = !store.canRedo();
+  $$('[data-local-choice]').forEach((g) => {
+    const v = String(exportOpts[g.dataset.localChoice]);
+    $$('button', g).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === v)));
+  });
+  const { width, height } = exportSize(s.aspect, exportOpts.longEdge);
+  $('#export-size-note').textContent = `目前比例 ${s.aspect} → 輸出 ${width} × ${height} 像素（${MODES[s.mode]}）`;
+  const hasAny = !!(getImage(s.photos.before.imageId) || getImage(s.photos.after.imageId));
+  $('#btn-export').disabled = !hasAny;
+  $('#btn-export-quick').disabled = !hasAny;
+  syncThumbs(s);
+}
+
+store.subscribe((s) => {
+  syncUI(s);
+  requestRender();
+});
+
+/* ---------------- 互動 ---------------- */
+attachInteraction(canvas, {
+  getState: () => store.state,
+  setState: (next, opts) => store.set(next, opts),
+  commit: () => store.commit(),
+  getLayout: () => layout,
+  getImage: getPreviewImage,
+  setActive,
+  onEmptyCellTap: (key) => pickFile(key),
+  setActiveGuide: (id) => {
+    activeGuideId = id;
+    requestRender();
+  },
+});
+
+new ResizeObserver(requestRender).observe(wrap);
+window.addEventListener('orientationchange', () => setTimeout(requestRender, 250));
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', requestRender);
+
+/* ---------------- 提示訊息 ---------------- */
+let toastTimer;
+function toast(msg, { error = false, ms = 2600 } = {}) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.toggle('error', error);
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), error ? Math.max(ms, 6000) : ms);
+}
+
+/* ---------------- 匯入照片 ---------------- */
+const fileInput = $('#file-input');
+fileInput.accept = ACCEPT_ATTR;
+let pendingKey = 'before';
+
+function pickFile(key) {
+  pendingKey = key;
+  fileInput.value = '';
+  fileInput.click();
+}
+fileInput.addEventListener('change', () => {
+  const f = fileInput.files && fileInput.files[0];
+  if (f) importFile(pendingKey, f);
+});
+
+async function importFile(key, file) {
+  toast(`讀取中：${file.name}`, { ms: 10000 });
+  try {
+    const img = await loadImageFile(file);
+    const id = registerImage(img);
+    let s = setImage(store.state, key, id);
+    s = { ...s, active: key };
+    store.set(s);
+    const label = key === 'before' ? '術前' : '術後';
+    toast(img.supportedType ? `已匯入${label}照片` : `已匯入${label}照片（非標準格式，建議改用 JPEG／PNG／WebP）`);
+    return id;
+  } catch (err) {
+    console.error(err);
+    toast(err.message || '無法讀取照片', { error: true });
+    return null;
+  }
+}
+
+$$('[data-pick]').forEach((b) => b.addEventListener('click', () => pickFile(b.dataset.pick)));
+$$('[data-clear]').forEach((b) => b.addEventListener('click', () => store.set(clearImage(store.state, b.dataset.clear))));
+$('#btn-swap').addEventListener('click', () => {
+  store.set(swapPhotos(store.state));
+  toast('已交換術前／術後照片');
+});
+$('#btn-demo').addEventListener('click', loadDemo);
+
+function loadDemo() {
+  const b = registerImage(createDemoImage('before'));
+  const a = registerImage(createDemoImage('after'));
+  let s = setImage(store.state, 'before', b);
+  s = setImage(s, 'after', a);
+  s = setPath(s, 'text.procedure', s.text.procedure || '示範：下眼瞼整形（眼袋）');
+  s = setPath(s, 'text.followUp', s.text.followUp || '術後三個月');
+  store.set(s);
+  toast('已載入示範圖片（非真實患者）。試著把術後照片縮放、旋轉並對齊術前照片。');
+}
+
+/* 拖曳匯入（電腦版） */
+const workspace = $('#workspace');
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+workspace.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  workspace.classList.add('dragging');
+});
+workspace.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) workspace.classList.remove('dragging');
+});
+workspace.addEventListener('dragover', (e) => hasFiles(e) && e.preventDefault());
+workspace.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  workspace.classList.remove('dragging');
+  const files = [...(e.dataTransfer?.files || [])];
+  if (!files.length) return;
+  if (files.length >= 2) {
+    importFile('before', files[0]).then(() => importFile('after', files[1]));
+    return;
+  }
+  // 依放下的位置決定是術前或術後
+  const r = canvas.getBoundingClientRect();
+  const p = { x: ((e.clientX - r.left) * canvas.width) / r.width, y: ((e.clientY - r.top) * canvas.height) / r.height };
+  let key = null;
+  if (layout && !layout.shared) {
+    for (const k of ['before', 'after']) {
+      const c = layout.cells[k];
+      if (p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h) key = k;
+    }
+  }
+  if (!key) {
+    const s = store.state;
+    key = !getImage(s.photos.before.imageId) ? 'before' : !getImage(s.photos.after.imageId) ? 'after' : s.active;
+  }
+  importFile(key, files[0]);
+});
+$$('[data-import]').forEach((card) => {
+  card.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    card.classList.add('drop-hover');
+  });
+  card.addEventListener('dragleave', () => card.classList.remove('drop-hover'));
+  card.addEventListener('drop', (e) => {
+    e.preventDefault();
+    card.classList.remove('drop-hover');
+    const f = e.dataTransfer?.files?.[0];
+    if (f) importFile(card.dataset.import, f);
+  });
+});
+// 避免拖到其他地方時瀏覽器直接開啟圖片
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
+
+/* ---------------- 工具列與面板 ---------------- */
+$$('#mode-switch button').forEach((b) => b.addEventListener('click', () => {
+  let s = setPath(store.state, 'mode', b.dataset.mode);
+  // 疊合模式通常是把術後對齊到術前，因此預設調整術後照片
+  if (b.dataset.mode === 'overlay' && store.state.mode !== 'overlay' && getImage(s.photos.after.imageId)) s = { ...s, active: 'after' };
+  store.set(s);
+}));
+$('#btn-undo').addEventListener('click', () => store.undo());
+$('#btn-redo').addEventListener('click', () => store.redo());
+
+const panelEl = $('#panel');
+function showTab(tab, { toggle = false } = {}) {
+  const current = panelEl.dataset.tab;
+  const small = matchMedia('(max-width: 899px)').matches;
+  if (toggle && small && current === tab) {
+    panelEl.classList.toggle('collapsed');
+  } else {
+    panelEl.classList.remove('collapsed');
+  }
+  panelEl.dataset.tab = tab;
+  $$('.panel-tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  $$('.panel-section').forEach((sec) => sec.classList.toggle('active', sec.dataset.section === tab));
+  requestRender();
+}
+$$('.panel-tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab, { toggle: true })));
+showTab('photos');
+
+$$('[data-nudge]').forEach((b) => b.addEventListener('click', (e) => nudgeActive(b.dataset.nudge, e.shiftKey ? 10 : 1)));
+function nudgeActive(dir, mult = 1) {
+  const s = store.state;
+  const img = getImage(s.photos[s.active].imageId);
+  if (!img) return;
+  const [dx, dy] = dir.split(',').map(Number);
+  const step = Math.max(img.width, img.height) * 0.002 * mult; // 每次約為照片長邊的 0.2%
+  store.set(nudge(s, s.active, dx * step, dy * step));
+}
+$('#btn-reset-active').addEventListener('click', () => store.set(resetPhoto(store.state, store.state.active)));
+$('#btn-reset-both').addEventListener('click', () => store.set(resetPhoto(resetPhoto(store.state, 'before'), 'after')));
+$('#btn-guide-h').addEventListener('click', () => store.set(addGuide(store.state, 'h')));
+$('#btn-guide-v').addEventListener('click', () => store.set(addGuide(store.state, 'v')));
+$('#btn-guide-clear').addEventListener('click', () => store.set(setPath(store.state, 'guides.lines', [])));
+
+$$('[data-local-choice]').forEach((g) => {
+  $$('button', g).forEach((b) => b.addEventListener('click', () => {
+    const key = g.dataset.localChoice;
+    exportOpts[key] = key === 'longEdge' ? Number(b.dataset.value) : b.dataset.value;
+    syncUI(store.state);
+  }));
+});
+
+/* Logo */
+const logoInput = $('#logo-input');
+$('#btn-logo').addEventListener('click', () => {
+  logoInput.value = '';
+  logoInput.click();
+});
+logoInput.addEventListener('change', async () => {
+  const f = logoInput.files && logoInput.files[0];
+  if (!f) return;
+  try {
+    const img = await loadImageFile(f, { maxEdge: 1200 });
+    const id = registerImage(img);
+    store.set(setPath(store.state, 'logo.imageId', id));
+    toast('已加入 Logo');
+  } catch (err) {
+    toast(err.message, { error: true });
+  }
+});
+$('#btn-logo-clear').addEventListener('click', () => store.set(setPath(store.state, 'logo.imageId', null)));
+
+/* ---------------- 對話框 ---------------- */
+function openDialog(d) {
+  if (typeof d.showModal === 'function') d.showModal();
+  else d.setAttribute('open', '');
+}
+function closeDialog(d) {
+  if (typeof d.close === 'function') d.close();
+  else d.removeAttribute('open');
+}
+$$('dialog [data-close]').forEach((b) => b.addEventListener('click', () => closeDialog(b.closest('dialog'))));
+
+const infoDialog = $('#info-dialog');
+const storageGet = (k) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const storageSet = (k, v) => {
+  try {
+    if (v == null) localStorage.removeItem(k);
+    else localStorage.setItem(k, v);
+  } catch {
+    /* 私密瀏覽模式可能無法使用 localStorage */
+  }
+};
+$('#btn-info').addEventListener('click', () => openDialog(infoDialog));
+infoDialog.addEventListener('close', () => storageSet('aps.hideInfo', $('#info-dont-show').checked ? '1' : null));
+if (storageGet('aps.hideInfo') !== '1') openDialog(infoDialog);
+else $('#info-dont-show').checked = true;
+
+/* ---------------- 外觀（自動 / 淺色 / 深色） ---------------- */
+const THEMES = ['auto', 'light', 'dark'];
+const THEME_LABEL = { auto: '自動（跟隨系統）', light: '淺色', dark: '深色' };
+function applyTheme(t) {
+  if (t === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  requestRender();
+}
+let theme = THEMES.includes(storageGet('aps.theme')) ? storageGet('aps.theme') : 'auto';
+applyTheme(theme);
+$('#btn-theme').addEventListener('click', () => {
+  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+  storageSet('aps.theme', theme);
+  applyTheme(theme);
+  toast(`外觀：${THEME_LABEL[theme]}`);
+});
+
+/* ---------------- 輸出 ---------------- */
+const exportDialog = $('#export-dialog');
+let lastExport = null;
+
+async function doExport() {
+  const s = store.state;
+  if (!getImage(s.photos.before.imageId) && !getImage(s.photos.after.imageId)) {
+    toast('請先匯入照片', { error: true });
+    return null;
+  }
+  toast('產生圖片中…', { ms: 10000 });
+  try {
+    const res = await exportComposition({
+      state: s,
+      getImage,
+      logo: getImage(s.logo.imageId),
+      format: exportOpts.format,
+      longEdge: exportOpts.longEdge,
+    });
+    if (lastExport) URL.revokeObjectURL(lastExport.url);
+    lastExport = { ...res, url: URL.createObjectURL(res.blob) };
+    $('#export-img').src = lastExport.url;
+    $('#export-info').textContent = `${res.width} × ${res.height} px · ${res.mime === 'image/png' ? 'PNG' : 'JPEG'} · ${(res.blob.size / 1024).toFixed(0)} KB · ${res.filename}`;
+    $('#btn-share').hidden = !canShareFile(res.blob, res.filename);
+    $('#toast').classList.remove('show');
+    openDialog(exportDialog);
+    return res;
+  } catch (err) {
+    console.error(err);
+    toast(err.message || '輸出失敗', { error: true });
+    return null;
+  }
+}
+$('#btn-export').addEventListener('click', doExport);
+$('#btn-export-quick').addEventListener('click', () => {
+  showTab('export');
+  doExport();
+});
+$('#btn-share').addEventListener('click', async () => {
+  if (!lastExport) return;
+  try {
+    const r = await shareFile(lastExport.blob, lastExport.filename);
+    if (r === 'shared') toast('已分享');
+  } catch {
+    toast('此瀏覽器無法使用分享功能，請改用「下載檔案」或長按圖片儲存', { error: true });
+  }
+});
+$('#btn-download').addEventListener('click', () => {
+  if (!lastExport) return;
+  downloadBlob(lastExport.blob, lastExport.filename);
+  toast('已開始下載（iPad：可在「檔案」App 的「下載項目」找到）');
+});
+
+/* ---------------- 鍵盤快捷鍵（Mac / iPad 外接鍵盤） ---------------- */
+window.addEventListener('keydown', (e) => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  const typing = tag === 'input' && !['range', 'checkbox'].includes(e.target.type) || tag === 'textarea';
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === 'z' && !typing) {
+    e.preventDefault();
+    if (e.shiftKey) store.redo();
+    else store.undo();
+    return;
+  }
+  if (mod && e.key.toLowerCase() === 'y' && !typing) {
+    e.preventDefault();
+    store.redo();
+    return;
+  }
+  if (typing || mod || tag === 'input') return;
+  const dirs = { ArrowUp: '0,-1', ArrowDown: '0,1', ArrowLeft: '-1,0', ArrowRight: '1,0' };
+  if (dirs[e.key]) {
+    e.preventDefault();
+    nudgeActive(dirs[e.key], e.shiftKey ? 10 : 1);
+  }
+});
+
+// iOS Safari：阻止整頁的雙指縮放（畫布本身另有處理）
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+/* ---------------- 初始化 ---------------- */
+syncUI(store.state);
+requestRender();
+
+// 提供給自動化測試與開發者主控台使用（不含任何網路功能）
+window.__APS__ = {
+  store,
+  getImage,
+  getPreviewImage,
+  getLayout: () => layout,
+  registerImage,
+  importFile,
+  loadDemo,
+  doExport,
+  exportOpts,
+  renderToCanvas,
+  exportComposition,
+  renderNow: render,
+  canvas,
+};
