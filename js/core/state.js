@@ -120,7 +120,9 @@ let guideSeq = 0;
 export function addGuide(state, type) {
   const s = deepClone(state);
   const existing = s.guides.lines.filter((g) => g.type === type).length;
-  const pos = clamp(0.5 + ((existing % 5) - 2) * 0.1 + (existing >= 5 ? 0.05 : 0), 0.05, 0.95);
+  // 第一條在正中央，之後依序 +10%、−10%、+20%、−20%… 避免重疊
+  const offsets = [0, 0.1, -0.1, 0.2, -0.2];
+  const pos = clamp(0.5 + offsets[existing % 5] + (existing >= 5 ? 0.05 : 0), 0.05, 0.95);
   s.guides.lines.push({ id: `g${Date.now().toString(36)}${guideSeq++}`, type, pos });
   return s;
 }

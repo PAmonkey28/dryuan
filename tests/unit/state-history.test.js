@@ -110,3 +110,10 @@ test('Store：目前選取的照片（active）不受復原影響', () => {
   assert.equal(store.state.active, 'after');
   assert.equal(store.canUndo(), false);
 });
+
+test('第一條參考線位於正中央，後續錯開', () => {
+  let s = addGuide(createInitialState(), 'v');
+  s = addGuide(s, 'v');
+  s = addGuide(s, 'v');
+  assert.deepEqual(s.guides.lines.map((l) => Math.round(l.pos * 100)), [50, 60, 40]);
+});

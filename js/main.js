@@ -6,7 +6,7 @@
  *        │                    ▼
  *   panel / interaction ◀── 使用者操作
  */
-import { fitAspect, exportSize, MODES } from './core/layout.js';
+import { computeLayout, fitAspect, exportSize, MODES } from './core/layout.js';
 import {
   addGuide, clearImage, createInitialState, nudge, resetPhoto, setImage, setPath, swapPhotos, TRANSIENT_KEYS,
 } from './core/state.js';
@@ -166,7 +166,9 @@ attachInteraction(canvas, {
   getState: () => store.state,
   setState: (next, opts) => store.set(next, opts),
   commit: () => store.commit(),
-  getLayout: () => layout,
+  // 依「目前」狀態即時計算版面（不使用上一幀的結果），
+  // 避免切換模式後立刻觸控時，互動判斷用到舊版面
+  getLayout: () => computeLayout(canvas.width, canvas.height, store.state),
   getImage: getPreviewImage,
   setActive,
   onEmptyCellTap: (key) => pickFile(key),
@@ -510,7 +512,7 @@ window.__APS__ = {
   store,
   getImage,
   getPreviewImage,
-  getLayout: () => layout,
+  getLayout: () => layout || computeLayout(canvas.width, canvas.height, store.state),
   registerImage,
   importFile,
   loadDemo,
