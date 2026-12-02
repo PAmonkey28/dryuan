@@ -8,8 +8,10 @@
  */
 import { computeLayout, fitAspect, exportSize, MODES } from './core/layout.js';
 import {
-  addGuide, clearImage, createInitialState, nudge, resetPhoto, setImage, setPath, swapPhotos, TRANSIENT_KEYS,
+  addGuide, clearImage, compareView, createInitialState, nudge, otherKey, resetPhoto, setImage, setPath, setRotation,
+  setZoom, swapPhotos, TRANSIENT_KEYS,
 } from './core/state.js';
+import { WHEEL_MODES } from './core/input.js';
 import { createStore } from './core/store.js';
 import { createDemoImage } from './io/demoImages.js';
 import { canShareFile, downloadBlob, exportComposition, renderToCanvas, shareFile } from './io/exporter.js';
@@ -17,6 +19,7 @@ import { ACCEPT_ATTR, loadImageFile } from './io/imageLoader.js';
 import { renderComposition } from './render/renderer.js';
 import { attachInteraction } from './ui/interaction.js';
 import { bindPanel } from './ui/panel.js';
+import { attachShortcuts, MOD, renderShortcutHelp, SHIFT, IS_MAC } from './ui/shortcuts.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -52,12 +55,24 @@ const getPreviewImage = (id) => (id && (previewImages.get(id) || images.get(id))
 const store = createStore(createInitialState(), { transientKeys: TRANSIENT_KEYS });
 const exportOpts = { format: 'jpeg', longEdge: 1920 };
 
+/* 個人偏好（存在此瀏覽器，不含照片） */
+function readPref(key, allowed, fallback) {
+  try {
+    const v = localStorage.getItem(`aps.${key}`);
+    return allowed.includes(v) ? v : fallback;
+  } catch {
+    return fallback;
+  }
+}
+const prefs = { wheel: readPref('wheel', WHEEL_MODES, 'auto') };
+
 /* ---------------- 預覽畫布 ---------------- */
 const canvas = $('#preview');
 const wrap = $('#canvas-wrap');
 let layout = null;
 let activeGuideId = null;
 let renderQueued = false;
+let comparing = null; // 按住比較時的暫時畫面 { view, showing }
 
 function sizeCanvas() {
   const cs = getComputedStyle(wrap);
@@ -84,14 +99,14 @@ function render() {
   renderQueued = false;
   sizeCanvas();
   const ctx = canvas.getContext('2d');
-  const s = store.state;
+  const s = comparing ? comparing.view : store.state;
   layout = renderComposition(ctx, canvas.width, canvas.height, s, getPreviewImage, {
     preview: true,
     hair: canvas.width / parseFloat(canvas.style.width || canvas.width),
     darkUI: isDarkUI(),
     logo: getImage(s.logo.imageId),
     activeGuideId,
-    showActive: !!(getImage(s.photos.before.imageId) && getImage(s.photos.after.imageId)),
+    showActive: !comparing && !!(getImage(s.photos.before.imageId) && getImage(s.photos.after.imageId)),
   });
 }
 function requestRender() {
@@ -103,7 +118,7 @@ function requestRender() {
 
 /* ---------------- 介面同步 ---------------- */
 const panelRoot = document.body;
-const panel = bindPanel(panelRoot, { store, onActiveChange: setActive });
+const panel = bindPanel(panelRoot, { store, onActiveChange: setActive, getImage });
 
 function setActive(key) {
   if (store.state.active === key) return;
@@ -144,6 +159,9 @@ function syncUI(s) {
   $$('#mode-switch button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === s.mode)));
   $('#btn-undo').disabled = !store.canUndo();
   $('#btn-redo').disabled = !store.canRedo();
+  $$('[data-pref]').forEach((g) => {
+    $$('button', g).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === prefs[g.dataset.pref])));
+  });
   $$('[data-local-choice]').forEach((g) => {
     const v = String(exportOpts[g.dataset.localChoice]);
     $$('button', g).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === v)));
@@ -172,6 +190,7 @@ attachInteraction(canvas, {
   getImage: getPreviewImage,
   setActive,
   onEmptyCellTap: (key) => pickFile(key),
+  getWheelMode: () => prefs.wheel,
   setActiveGuide: (id) => {
     activeGuideId = id;
     requestRender();
@@ -476,29 +495,88 @@ $('#btn-download').addEventListener('click', () => {
   toast('已開始下載（iPad：可在「檔案」App 的「下載項目」找到）');
 });
 
-/* ---------------- 鍵盤快捷鍵（Mac / iPad 外接鍵盤） ---------------- */
-window.addEventListener('keydown', (e) => {
-  const tag = (e.target.tagName || '').toLowerCase();
-  const typing = tag === 'input' && !['range', 'checkbox'].includes(e.target.type) || tag === 'textarea';
-  const mod = e.metaKey || e.ctrlKey;
-  if (mod && e.key.toLowerCase() === 'z' && !typing) {
-    e.preventDefault();
-    if (e.shiftKey) store.redo();
-    else store.undo();
-    return;
-  }
-  if (mod && e.key.toLowerCase() === 'y' && !typing) {
-    e.preventDefault();
-    store.redo();
-    return;
-  }
-  if (typing || mod || tag === 'input') return;
-  const dirs = { ArrowUp: '0,-1', ArrowDown: '0,1', ArrowLeft: '-1,0', ArrowRight: '1,0' };
-  if (dirs[e.key]) {
-    e.preventDefault();
-    nudgeActive(dirs[e.key], e.shiftKey ? 10 : 1);
-  }
+/* ---------------- 偏好設定：滾輪行為 ---------------- */
+$$('[data-pref]').forEach((g) => {
+  $$('button', g).forEach((b) => b.addEventListener('click', () => {
+    prefs[g.dataset.pref] = b.dataset.value;
+    try {
+      localStorage.setItem(`aps.${g.dataset.pref}`, b.dataset.value);
+    } catch {
+      /* 無法儲存時仍在本次使用中生效 */
+    }
+    syncUI(store.state);
+  }));
 });
+
+/* ---------------- 按住比較（空白鍵或「按住比較」按鈕） ---------------- */
+const compareBadge = $('#compare-badge');
+const compareBtn = $('#btn-compare');
+function compareStart() {
+  const s = store.state;
+  if (comparing || !(getImage(s.photos.before.imageId) || getImage(s.photos.after.imageId))) return;
+  comparing = compareView(s);
+  compareBadge.textContent = `暫時顯示：${comparing.showing === 'before' ? '術前' : '術後'}`;
+  compareBadge.hidden = false;
+  compareBtn.classList.add('active');
+  requestRender();
+}
+function compareEnd() {
+  if (!comparing) return;
+  comparing = null;
+  compareBadge.hidden = true;
+  compareBtn.classList.remove('active');
+  requestRender();
+}
+compareBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  compareBtn.setPointerCapture?.(e.pointerId);
+  compareStart();
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) compareBtn.addEventListener(type, compareEnd);
+compareBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+/* ---------------- 鍵盤快捷鍵（Mac：⌘；Windows：Ctrl） ---------------- */
+const keysDialog = $('#keys-dialog');
+const ARROWS = { ArrowUp: '0,-1', ArrowDown: '0,1', ArrowLeft: '-1,0', ArrowRight: '1,0' };
+const shortcutActions = {
+  openPhoto: () => pickFile(store.state.active),
+  exportImage: () => {
+    showTab('export');
+    doExport();
+  },
+  undo: () => store.undo(),
+  redo: () => store.redo(),
+  compareStart,
+  compareEnd,
+  setMode: (mode) => $(`#mode-switch [data-mode="${mode}"]`).click(),
+  setActive,
+  toggleActive: () => setActive(otherKey(store.state.active)),
+  // Tab 只在焦點不在介面元件上時使用，保留鍵盤巡覽（無障礙）功能
+  canUseTab: (e) => !e.shiftKey && (e.target === document.body || e.target === canvas),
+  nudge: (code, mult) => nudgeActive(ARROWS[code], mult),
+  zoomBy: (d) => {
+    const s = store.state;
+    if (!getImage(s.photos[s.active].imageId)) return;
+    store.set(setZoom(s, s.active, Math.round((s.photos[s.active].zoom + d) * 1000) / 1000));
+  },
+  rotate: (d) => {
+    const s = store.state;
+    if (!getImage(s.photos[s.active].imageId)) return;
+    store.set(setRotation(s, s.active, s.photos[s.active].rotation + d));
+  },
+  toggleSync: () => {
+    store.set(setPath(store.state, 'sync', !store.state.sync));
+    toast(store.state.sync ? '同步縮放及移動：開' : '同步縮放及移動：關');
+  },
+  toggleGrid: () => store.set(setPath(store.state, 'guides.grid', !store.state.guides.grid)),
+  toggleCenter: () => store.set(setPath(store.state, 'guides.center', !store.state.guides.center)),
+  showHelp: () => openDialog(keysDialog),
+};
+renderShortcutHelp($('#keys-list'), attachShortcuts(shortcutActions));
+$('#btn-keys').addEventListener('click', () => openDialog(keysDialog));
+$('#btn-undo').title = `復原（${MOD}${IS_MAC ? '' : '+'}Z）`;
+$('#btn-redo').title = IS_MAC ? `重做（${SHIFT}${MOD}Z）` : '重做（Ctrl+Y）';
+$('#btn-compare').title = '按住比較（也可以按住空白鍵）';
 
 // iOS Safari：阻止整頁的雙指縮放（畫布本身另有處理）
 document.addEventListener('gesturestart', (e) => e.preventDefault());
@@ -512,12 +590,15 @@ window.__APS__ = {
   store,
   getImage,
   getPreviewImage,
-  getLayout: () => layout || computeLayout(canvas.width, canvas.height, store.state),
+  // 依目前狀態即時計算（不依賴上一幀是否已繪製）
+  getLayout: () => computeLayout(canvas.width, canvas.height, store.state),
   registerImage,
   importFile,
   loadDemo,
   doExport,
   exportOpts,
+  prefs,
+  isComparing: () => !!comparing,
   renderToCanvas,
   exportComposition,
   renderNow: render,

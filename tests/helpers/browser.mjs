@@ -2,13 +2,19 @@
 import { startServer } from '../../scripts/serve.mjs';
 import { chromium, webkit } from '../../scripts/playwright.mjs';
 
-/** 以環境變數 APS_BROWSER=webkit 改用 WebKit（Safari 的引擎；GitHub Actions 中使用） */
-export const BROWSER = process.env.APS_BROWSER === 'webkit' ? 'webkit' : 'chromium';
+/**
+ * 以環境變數選擇瀏覽器：
+ *   APS_BROWSER=webkit  WebKit（Safari 的引擎）
+ *   APS_BROWSER=chrome  電腦上安裝的 Google Chrome（例如 Windows CI、診所電腦）
+ *   未設定              Playwright 內建的 Chromium
+ */
+export const BROWSER = ['webkit', 'chrome'].includes(process.env.APS_BROWSER) ? process.env.APS_BROWSER : 'chromium';
 
 export async function setup() {
   const port = 9000 + Math.floor(Math.random() * 900);
   const server = await startServer(port);
-  const browser = await (BROWSER === 'webkit' ? webkit : chromium).launch();
+  const browser = BROWSER === 'webkit' ? await webkit.launch()
+    : await chromium.launch(BROWSER === 'chrome' ? { channel: 'chrome' } : {});
   const base = `http://127.0.0.1:${port}/`;
   return { server, browser, base };
 }
@@ -16,6 +22,20 @@ export async function setup() {
 export async function teardown({ server, browser }) {
   await browser.close();
   await new Promise((r) => server.close(r));
+}
+
+/**
+ * 等待條件成立（以 page.evaluate 輪詢）。
+ * 不使用 page.waitForFunction：某些 Playwright 版本會以字串執行程式碼，
+ * 被 App 的安全設定（CSP，禁止 eval）擋下。
+ */
+export async function until(page, fn, arg, { timeout = 10000, interval = 50 } = {}) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    if (await page.evaluate(fn, arg).catch(() => false)) return;
+    if (Date.now() > end) throw new Error(`等待逾時：${fn.toString().slice(0, 80)}`);
+    await new Promise((r) => setTimeout(r, interval));
+  }
 }
 
 /** 開新頁面；預設不顯示啟動提醒視窗，並收集錯誤訊息 */
@@ -27,7 +47,7 @@ export async function openApp(env, contextOptions = {}, { showInfo = false } = {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto(env.base);
-  await page.waitForFunction(() => window.__APS__ && window.__APS__.getLayout());
+  await until(page, () => !!(window.__APS__ && window.__APS__.getLayout()));
   return { page, context, errors };
 }
 
@@ -66,7 +86,7 @@ export async function importViaUI(page, key, file) {
   const prev = await page.evaluate((k) => window.__APS__.store.state.photos[k].imageId, key);
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click(`[data-pick="${key}"]`)]);
   await chooser.setFiles(file);
-  await page.waitForFunction(([k, p]) => {
+  await until(page, ([k, p]) => {
     const id = window.__APS__.store.state.photos[k].imageId;
     return !!id && id !== p;
   }, [key, prev]);

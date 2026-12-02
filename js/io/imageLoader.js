@@ -6,9 +6,11 @@
  * 原始檔案完全不會被修改。
  */
 import { getJpegOrientation, insertExifOrientation, orientationTransform } from '../core/exif.js';
+import { decodeHeif, isHeif } from './heicDecoder.js';
 
-export const SUPPORTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-export const ACCEPT_ATTR = 'image/jpeg,image/png,image/webp';
+export const SUPPORTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+// 包含 HEIC：iPhone 用 AirDrop 傳到電腦的照片通常是 HEIC
+export const ACCEPT_ATTR = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif';
 
 /**
  * iPad / iPhone 的 Canvas 有記憶體上限（約 1600 萬像素），
@@ -26,7 +28,7 @@ function typeLabel(file) {
 
 export function isSupportedFile(file) {
   if (SUPPORTED_TYPES.includes(file.type)) return true;
-  return /\.(jpe?g|png|webp)$/i.test(file.name || '');
+  return /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
 }
 
 function decodeImage(url) {
@@ -81,23 +83,34 @@ export async function loadImageFile(file, { maxEdge = DEFAULT_MAX_EDGE } = {}) {
   const isJpeg = new Uint8Array(buffer, 0, 2)[0] === 0xff && new Uint8Array(buffer, 0, 2)[1] === 0xd8;
   const orientation = isJpeg ? getJpegOrientation(buffer) : 1;
 
+  const heif = isHeif(buffer);
   const url = URL.createObjectURL(file);
   let img;
   try {
-    img = await decodeImage(url);
+    img = await decodeImage(url); // Safari 可直接解碼 HEIC
   } catch {
-    throw new ImageLoadError(
-      `無法讀取「${file.name}」（${typeLabel(file)}）。請使用 JPEG、PNG 或 WebP 格式。` +
-        '若為 HEIC，請在 iPhone「設定 → 相機 → 格式」選「最相容」，或由照片 App 分享時選擇 JPEG。',
-    );
+    img = null;
   } finally {
     URL.revokeObjectURL(url);
+  }
+  if (!img && heif) {
+    try {
+      img = await decodeHeif(buffer); // Chrome：以內建的 WebAssembly 解碼器在本機解碼
+    } catch (err) {
+      console.error(err);
+      throw new ImageLoadError(`無法解碼 HEIC 照片「${file.name}」。請在 iPhone 改用 JPEG 格式匯出後再試。`);
+    }
+  }
+  if (!img) {
+    throw new ImageLoadError(
+      `無法讀取「${file.name}」（${typeLabel(file)}）。請使用 JPEG、PNG、WebP 或 HEIC 格式。`,
+    );
   }
 
   const auto = await browserAutoOrients();
   const needManual = orientation > 1 && !auto;
-  const rawW = img.naturalWidth;
-  const rawH = img.naturalHeight;
+  const rawW = img.naturalWidth || img.width;
+  const rawH = img.naturalHeight || img.height;
   const o = needManual ? orientationTransform(orientation, rawW, rawH) : { width: rawW, height: rawH };
 
   const scale = Math.min(1, maxEdge / Math.max(o.width, o.height));

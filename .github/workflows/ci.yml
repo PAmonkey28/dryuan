@@ -7,20 +7,35 @@ on:
 jobs:
   chromium:
     name: 測試（Chromium，含觸控模擬）
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save playwright@1.49.1
+      - run: npm install --no-save playwright@1.63.0
       - run: npx playwright install --with-deps chromium
       - run: npm run test:unit
       - run: npm run test:e2e
 
+  windows-chrome:
+    name: 測試（Windows + Google Chrome，對應診所桌機）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.63.0
+      - run: npm run test:unit
+      # GitHub 的 Windows 主機已安裝正式版 Google Chrome，直接使用它測試
+      - run: npm run test:e2e
+        env:
+          APS_BROWSER: chrome
+
   webkit:
     name: 測試（WebKit／Safari 引擎，實驗性）
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Linux 上的 WebKit 與 iPad Safari 不完全相同；此工作僅供參考，失敗不阻擋合併
     continue-on-error: true
     steps:
@@ -28,7 +43,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save playwright@1.49.1
+      - run: npm install --no-save playwright@1.63.0
       - run: npx playwright install --with-deps webkit
       - run: npm run test:e2e
         env:

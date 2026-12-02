@@ -5,10 +5,12 @@
  * 用一個 Map 記錄「目前在螢幕上的每一根手指」：
  *   1 根手指 → 拖曳移動照片（或拖曳參考線、滑動分隔線）
  *   2 根手指 → 雙指縮放（以兩指中點為中心）＋同時平移
- *   滑鼠滾輪 / 觸控板捏合 → 以游標位置為中心縮放
+ *   觸控板兩指滑動 → 移動；觸控板捏合／滑鼠滾輪 → 以游標位置為中心縮放（見 core/input.js）
+ *   按住 Shift 拖曳 → 慢速微調（移動量 1/5）
  * 手勢進行中只更新畫面（commit:false），手指全部離開才存一筆復原紀錄。
  */
 import { distance, mapPointBetweenCells, midpoint, panBy, pointInRect, zoomAt } from '../core/geometry.js';
+import { wheelAction, wheelDelta, wheelZoomFactor } from '../core/input.js';
 import { sliderX } from '../core/layout.js';
 import { moveGuide, otherKey, removeGuide } from '../core/state.js';
 
@@ -46,7 +48,8 @@ export function applyZoom(state, key, factor, px, py, layout, getImage) {
 /**
  * @param {HTMLCanvasElement} canvas
  * @param {object} app { getState, setState(next,{commit}), commit, getLayout, getImage,
- *                       setActive(key), onEmptyCellTap(key), setActiveGuide(id|null) }
+ *                       setActive(key), onEmptyCellTap(key), setActiveGuide(id|null),
+ *                       getWheelMode() → 'auto'|'zoom'|'pan' }
  */
 export function attachInteraction(canvas, app) {
   const pointers = new Map();
@@ -149,8 +152,9 @@ export function attachInteraction(canvas, app) {
       app.setState(next, { commit: false });
       gesture.changed = true;
     } else if (pointers.size === 1) {
-      const dx = p.x - gesture.last.x;
-      const dy = p.y - gesture.last.y;
+      const slow = e.shiftKey ? 0.2 : 1; // Shift：慢速精細移動
+      const dx = (p.x - gesture.last.x) * slow;
+      const dy = (p.y - gesture.last.y) * slow;
       app.setState(applyPan(s, key, dx, dy, L, app.getImage), { commit: false });
       gesture.changed = true;
     }
@@ -195,11 +199,15 @@ export function attachInteraction(canvas, app) {
     if (!app.getImage(s.photos[hit.key].imageId)) return;
     e.preventDefault();
     if (!app.getLayout().shared && s.active !== hit.key) app.setActive(hit.key);
-    // ctrlKey = Mac 觸控板捏合手勢（瀏覽器以 ctrl+wheel 模擬）
-    const k = e.ctrlKey ? 0.01 : 0.0018;
-    const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    const factor = Math.exp(-delta * k);
-    app.setState(applyZoom(app.getState(), hit.key, factor, p.x, p.y, app.getLayout(), app.getImage), { commit: false });
+    const L = app.getLayout();
+    if (wheelAction(e, app.getWheelMode ? app.getWheelMode() : 'auto') === 'pan') {
+      const { dx, dy } = wheelDelta(e);
+      const k = pxPerCss();
+      // 內容跟著手指方向移動（與 Mac「自然捲動」一致）
+      app.setState(applyPan(app.getState(), hit.key, -dx * k, -dy * k, L, app.getImage), { commit: false });
+    } else {
+      app.setState(applyZoom(app.getState(), hit.key, wheelZoomFactor(e), p.x, p.y, L, app.getImage), { commit: false });
+    }
     clearTimeout(wheelTimer);
     wheelTimer = setTimeout(() => app.commit(), 350);
   }

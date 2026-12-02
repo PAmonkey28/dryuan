@@ -117,3 +117,17 @@ test('第一條參考線位於正中央，後續錯開', () => {
   s = addGuide(s, 'v');
   assert.deepEqual(s.guides.lines.map((l) => Math.round(l.pos * 100)), [50, 60, 40]);
 });
+
+test('按住比較的暫時畫面：疊合模式切換透明度，其他模式只顯示術前；不修改原 state', async () => {
+  const { compareView } = await import('../../js/core/state.js');
+  let s = setPath(fresh(), 'mode', 'overlay');
+  s = setPath(s, 'overlay.opacity', 0.8);
+  const a = compareView(s);
+  assert.equal(a.view.overlay.opacity, 0);
+  assert.equal(a.showing, 'before');
+  assert.equal(compareView(setPath(s, 'overlay.opacity', 0.2)).view.overlay.opacity, 1);
+  const b = compareView(fresh());
+  assert.equal(b.view.mode, 'overlay');
+  assert.equal(b.view.overlay.opacity, 0);
+  assert.equal(s.overlay.opacity, 0.8, '原 state 不變');
+});

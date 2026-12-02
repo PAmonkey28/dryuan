@@ -86,7 +86,7 @@ test('無法讀取的格式顯示清楚提示，且不影響目前照片', async
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-pick="before"]')]);
   await chooser.setFiles({ name: 'scan.heic', mimeType: 'image/heic', buffer: Buffer.from('not really an image') });
   await page.waitForSelector('#toast.show.error');
-  assert.match(await page.textContent('#toast'), /無法讀取.*JPEG、PNG 或 WebP/);
+  assert.match(await page.textContent('#toast'), /無法讀取.*JPEG、PNG、WebP 或 HEIC/);
   assert.equal((await state(page)).photos.before.imageId, id);
   await context.close();
 });
@@ -115,5 +115,29 @@ test('點擊空白格子會開啟照片選擇（觸控）', async () => {
     page.touchscreen.tap(box.x + box.width * 0.75, box.y + box.height * 0.4),
   ]);
   assert.ok(chooser);
+  await context.close();
+});
+
+test('HEIC 照片（iPhone）可在 Chrome 中以本機解碼器讀取，方向與尺寸正確', async () => {
+  const { page, context, errors } = await openApp(env);
+  const { readFile } = await import('node:fs/promises');
+  const buffer = await readFile(new URL('../fixtures/test-portrait.heic', import.meta.url));
+  await importViaUI(page, 'before', { name: 'IMG_0001.HEIC', mimeType: 'image/heic', buffer });
+  const info = await page.evaluate(() => {
+    const s = window.__APS__.store.state;
+    const img = window.__APS__.getImage(s.photos.before.imageId);
+    const g = img.canvas.getContext('2d');
+    return { w: img.width, h: img.height, top: [...g.getImageData(150, 20, 1, 1).data], bottom: [...g.getImageData(150, 480, 1, 1).data] };
+  });
+  assert.deepEqual([info.w, info.h], [300, 500]);
+  assert.ok(info.top[0] > 150 && info.top[2] < 80, `上方紅色 ${info.top}`);
+  assert.ok(info.bottom[2] > 150 && info.bottom[0] < 80, `下方藍色 ${info.bottom}`);
+  assert.deepEqual(errors, [], '解碼過程不應違反安全設定（CSP）');
+  await context.close();
+});
+
+test('檔案選擇視窗接受 HEIC', async () => {
+  const { page, context } = await openApp(env);
+  assert.match(await page.getAttribute('#file-input', 'accept'), /image\/heic/);
   await context.close();
 });

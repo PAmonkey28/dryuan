@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { BROWSER, cellCenter, openApp, setup, state, teardown } from '../helpers/browser.mjs';
 
 // 多點觸控模擬使用 Chrome DevTools Protocol，只能在 Chromium 執行
-const cdpOnly = { skip: BROWSER !== 'chromium' && '多點觸控模擬僅支援 Chromium' };
+const cdpOnly = { skip: BROWSER === 'webkit' && '多點觸控模擬僅支援 Chromium / Chrome' };
 
 let env;
 before(async () => { env = await setup(); });

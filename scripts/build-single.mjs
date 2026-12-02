@@ -41,6 +41,8 @@ const js = ordered
 
 const css = await readFile(join(ROOT, 'css/app.css'), 'utf8');
 const icon = Buffer.from(await readFile(join(ROOT, 'assets/icon.svg'))).toString('base64');
+// HEIC 解碼器（第三方，LGPL-3.0）以一般 script 內嵌，定義全域 libheif
+const heif = (await readFile(join(ROOT, 'js/vendor/libheif/libheif-bundle.js'), 'utf8')).replace(/<\/script/gi, '<\\/script');
 let html = await readFile(join(ROOT, 'index.html'), 'utf8');
 html = html
   .replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
@@ -48,7 +50,7 @@ html = html
   .replace(/\s*<link rel="apple-touch-icon"[^>]*>/, '')
   .replace(/<link rel="icon"[^>]*>/, `<link rel="icon" href="data:image/svg+xml;base64,${icon}">`)
   .replace(/<link rel="stylesheet" href="css\/app.css">/, () => `<style>\n${css}\n</style>`)
-  .replace(/<script type="module" src="js\/main.js"><\/script>/, () => `<script type="module">\n${js}\n</script>`);
+  .replace(/<script type="module" src="js\/main.js"><\/script>/, () => `<script>\n${heif}\n</script>\n<script type="module">\n${js}\n</script>`);
 
 await mkdir(join(ROOT, 'dist'), { recursive: true });
 const out = join(ROOT, 'dist/aesthetic-photo-studio.html');

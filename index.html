@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- 隱私保護：禁止任何網路連線（connect-src 'none'），照片無法被上傳 -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
@@ -40,6 +40,7 @@
       <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 12 4 4-4 4"/><path d="M21 16H7"/></symbol>
       <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+      <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6 14h.01M18 14h.01M8.5 14.5h7"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     </defs>
   </svg>
@@ -60,6 +61,7 @@
         <button role="tab" data-mode="overlay" title="半透明疊合"><svg><use href="#i-overlay"/></svg><span>疊合</span></button>
       </div>
       <div class="toolbar-group">
+        <button class="icon-btn" id="btn-keys" title="鍵盤快捷鍵 (?)" aria-label="鍵盤快捷鍵"><svg><use href="#i-keyboard"/></svg></button>
         <button class="icon-btn" id="btn-info" title="拍攝標準化提醒" aria-label="拍攝標準化提醒"><svg><use href="#i-info"/></svg></button>
         <button class="icon-btn" id="btn-theme" title="切換外觀（自動／淺色／深色）" aria-label="切換外觀"><svg><use href="#i-theme"/></svg></button>
         <button class="btn primary" id="btn-export-quick"><svg><use href="#i-export"/></svg><span>輸出</span></button>
@@ -76,6 +78,9 @@
           <input type="range" id="hud-opacity" min="0" max="1" step="0.01" data-path="overlay.opacity" data-type="number">
           <output data-out="overlay.opacity" data-format="percent"></output>
         </div>
+        <div class="hud-item" data-show-has-image>
+          <button class="btn small" id="btn-compare" title="按住空白鍵也可以">按住比較</button>
+        </div>
         <div class="hud-item" data-show-shared>
           <span class="hud-label">拖曳調整</span>
           <div class="segmented small" data-active-switch>
@@ -85,6 +90,7 @@
         </div>
       </div>
       <p class="disclaimer" id="disclaimer">照片對齊只能補償位置、大小與旋轉，無法消除拍攝角度、距離、光線與透視造成的差異。影像比較不代表客觀療效或醫療診斷。</p>
+      <div class="compare-badge" id="compare-badge" hidden></div>
       <div class="drop-overlay" id="drop-overlay"><div>放開以匯入照片</div></div>
     </main>
 
@@ -126,8 +132,8 @@
             <button class="btn" id="btn-swap"><svg><use href="#i-swap"/></svg>交換術前／術後</button>
             <button class="btn" id="btn-demo">載入示範圖片</button>
           </div>
-          <p class="note">支援 JPEG、PNG、WebP。照片只在此裝置的瀏覽器中處理，不會上傳、不會自動儲存；關閉頁面後即清除。</p>
-          <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" hidden>
+          <p class="note">支援 JPEG、PNG、WebP、HEIC（iPhone）。照片只在此裝置的瀏覽器中處理，不會上傳、不會自動儲存；關閉頁面後即清除。</p>
+          <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden>
         </section>
 
         <!-- 調整 -->
@@ -146,7 +152,17 @@
           </label>
 
           <div class="field">
-            <div class="field-head"><label for="zoom">縮放</label><output data-out="photo.zoom" data-format="zoom"></output></div>
+            <span class="field-label">滑鼠滾輪／觸控板</span>
+            <div class="segmented full" data-pref="wheel">
+              <button data-value="auto">自動</button>
+              <button data-value="zoom">滾輪縮放</button>
+              <button data-value="pan">滾輪移動</button>
+            </div>
+            <p class="note">自動：滑鼠滾輪縮放；觸控板兩指滑動移動、捏合縮放。任何模式下按住 Ctrl（Mac 為 ⌘）或 Alt 再滾動都是縮放。</p>
+          </div>
+
+          <div class="field">
+            <div class="field-head"><label for="zoom">縮放</label><span class="num-field"><input type="number" class="num" data-num="zoom" min="10" max="2000" step="1" inputmode="decimal" aria-label="縮放百分比"><span class="unit">%</span></span></div>
             <div class="stepper-row">
               <button class="step" data-step="zoom" data-delta="-0.05" aria-label="縮小">−</button>
               <input type="range" id="zoom" min="0.2" max="5" step="0.01" data-photo="zoom">
@@ -155,7 +171,7 @@
           </div>
 
           <div class="field">
-            <div class="field-head"><label for="rotation">旋轉</label><output data-out="photo.rotation" data-format="deg"></output></div>
+            <div class="field-head"><label for="rotation">旋轉</label><span class="num-field"><input type="number" class="num" data-num="rotation" min="-180" max="180" step="0.1" inputmode="decimal" aria-label="旋轉角度"><span class="unit">°</span></span></div>
             <input type="range" id="rotation" min="-45" max="45" step="0.1" data-photo="rotation">
             <div class="btn-row tight">
               <button class="step" data-step="rotation" data-delta="-1">−1°</button>
@@ -175,7 +191,11 @@
               <button class="step" data-nudge="1,0" aria-label="右移">→</button>
               <button class="step" data-nudge="0,1" aria-label="下移">↓</button>
             </div>
-            <p class="note">也可直接在畫面上單指拖曳、雙指縮放；鍵盤方向鍵每次移動 1 單位（按住 Shift 為 10）。</p>
+            <div class="num-row">
+              <label>水平 <span class="num-field"><input type="number" class="num" data-num="panX" step="0.1" inputmode="decimal" aria-label="水平位置（照片寬度的百分比）"><span class="unit">%</span></span></label>
+              <label>垂直 <span class="num-field"><input type="number" class="num" data-num="panY" step="0.1" inputmode="decimal" aria-label="垂直位置（照片高度的百分比）"><span class="unit">%</span></span></label>
+            </div>
+            <p class="note">數值可直接輸入（位置以照片寬高的百分比表示）。在畫面上拖曳移動，<strong>按住 Shift 拖曳為慢速微調</strong>；方向鍵每次移動照片長邊的 0.2%（Shift 為 2%）。</p>
           </div>
 
           <details class="field" id="crop-details">
@@ -362,6 +382,15 @@
       <label class="check"><input type="checkbox" id="info-dont-show"> 下次開啟時不再顯示</label>
       <button class="btn primary" data-close>我已了解</button>
     </div>
+  </dialog>
+
+  <!-- 鍵盤快捷鍵（內容由 js/ui/shortcuts.js 產生） -->
+  <dialog class="sheet" id="keys-dialog">
+    <div class="sheet-head">
+      <h2>鍵盤快捷鍵</h2>
+      <button class="icon-btn" data-close aria-label="關閉"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="keys-list" id="keys-list"></div>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

@@ -89,7 +89,7 @@ test('面板：縮放滑桿、旋轉微調 ±0.1°、方向鍵微調、裁切、
   assert.ok(s.photos.after.panX > 0);
   assert.equal(s.photos.after.crop.l, 0.2);
   assert.equal(s.photos.before.zoom, 1);
-  assert.match(await page.textContent('[data-out="photo.rotation"]'), /-0\.8°/);
+  assert.equal(await page.inputValue('[data-num="rotation"]'), '-0.8');
   await page.click('#btn-reset-active');
   s = await state(page);
   assert.deepEqual([s.photos.after.zoom, s.photos.after.rotation, s.photos.after.panX, s.photos.after.crop.l], [1, 0, 0, 0]);

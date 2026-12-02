@@ -153,3 +153,16 @@ export function setPath(state, path, value) {
 export function getPath(state, path) {
   return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), state);
 }
+
+/**
+ * 「按住比較」時暫時顯示的畫面（不修改 state、不列入復原）：
+ *  - 疊合模式：透明度在「只看術前」與「只看術後」之間切換（閃爍比較法）
+ *  - 其他模式：暫時改為疊合並只顯示術前照片
+ */
+export function compareView(state) {
+  if (state.mode === 'overlay') {
+    const showBefore = state.overlay.opacity >= 0.5;
+    return { view: { ...state, overlay: { ...state.overlay, opacity: showBefore ? 0 : 1 } }, showing: showBefore ? 'before' : 'after' };
+  }
+  return { view: { ...state, mode: 'overlay', overlay: { ...state.overlay, opacity: 0 } }, showing: 'before' };
+}

@@ -11,8 +11,9 @@
  *  data-choice    一組按鈕，點選後設定 state 路徑
  *  data-out       顯示數值（data-format 決定格式）
  *  data-show-mode 只在特定比較模式顯示
+ *  data-num       數字輸入：zoom（%）、rotation（°）、panX/panY（照片寬高的 %）
  */
-import { getPath, setCrop, setPath, setRotation, setZoom } from '../core/state.js';
+import { getPath, setCrop, setPan, setPath, setRotation, setZoom } from '../core/state.js';
 
 const FORMATTERS = {
   percent: (v) => `${Math.round(v * 100)}%`,
@@ -28,7 +29,7 @@ function readValue(el) {
   return el.value;
 }
 
-export function bindPanel(root, { store, onActiveChange }) {
+export function bindPanel(root, { store, onActiveChange, getImage = () => null }) {
   const active = () => store.state.active;
   const live = (next) => store.set(next, { commit: false, reason: 'panel' });
 
@@ -92,6 +93,34 @@ export function bindPanel(root, { store, onActiveChange }) {
     });
   });
 
+  // data-num：直接輸入數值（按 Enter 或離開欄位時套用；上下鍵可微調）
+  const numToState = (el) => {
+    const v = parseFloat(el.value);
+    if (!Number.isFinite(v)) return null;
+    const s = store.state;
+    const key = active();
+    const field = el.dataset.num;
+    if (field === 'zoom') return setZoom(s, key, v / 100);
+    if (field === 'rotation') return setRotation(s, key, v);
+    const img = getImage(s.photos[key].imageId);
+    if (!img) return null;
+    return setPan(s, key, field, (v / 100) * (field === 'panX' ? img.width : img.height));
+  };
+  root.querySelectorAll('[data-num]').forEach((el) => {
+    el.addEventListener('change', () => {
+      const next = numToState(el);
+      if (next) store.set(next);
+      else sync(store.state); // 無效數值：恢復顯示目前設定
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') el.blur();
+      if (e.key === 'Escape') {
+        sync(store.state);
+        el.blur();
+      }
+    });
+  });
+
   /** 依 state 更新所有欄位顯示（正在輸入的欄位不覆寫，避免游標跳動） */
   function sync(state) {
     const photo = state.photos[state.active];
@@ -107,6 +136,17 @@ export function bindPanel(root, { store, onActiveChange }) {
     });
     root.querySelectorAll('[data-crop]').forEach((el) => {
       el.value = photo.crop[el.dataset.crop];
+    });
+    const img = getImage(photo.imageId);
+    root.querySelectorAll('[data-num]').forEach((el) => {
+      if (el === document.activeElement) return;
+      const f = el.dataset.num;
+      let v;
+      if (f === 'zoom') v = Math.round(photo.zoom * 1000) / 10;
+      else if (f === 'rotation') v = Math.round(photo.rotation * 100) / 100;
+      else v = img ? Math.round((photo[f] / (f === 'panX' ? img.width : img.height)) * 1000) / 10 : '';
+      el.value = v;
+      el.disabled = !img;
     });
     root.querySelectorAll('[data-choice]').forEach((group) => {
       const v = getPath(state, group.dataset.choice);
@@ -124,6 +164,10 @@ export function bindPanel(root, { store, onActiveChange }) {
     });
     root.querySelectorAll('[data-show-shared]').forEach((el) => {
       el.hidden = !shared;
+    });
+    const hasImage = !!(getImage(state.photos.before.imageId) || getImage(state.photos.after.imageId));
+    root.querySelectorAll('[data-show-has-image]').forEach((el) => {
+      el.hidden = !hasImage;
     });
   }
 
