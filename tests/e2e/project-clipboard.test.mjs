@@ -1,7 +1,10 @@
 // 專案檔（儲存／開啟／重新連結）與複製圖片到剪貼簿
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frames, importViaUI, makeImageFile, openApp, setup, state, teardown, until } from '../helpers/browser.mjs';
+import { BROWSER, frames, importViaUI, makeImageFile, openApp, setup, state, teardown, until } from '../helpers/browser.mjs';
+
+// Playwright 的 WebKit 無法授予剪貼簿權限、也不支援以此方式觸發離開提醒：這兩項在 WebKit 上略過（Safari 上尚未驗證）
+const chromiumOnly = { skip: BROWSER === 'webkit' && 'Playwright WebKit 不支援此測試方式' };
 
 let env;
 before(async () => { env = await setup(); });
@@ -181,7 +184,7 @@ test('把專案檔拖進畫面即可開啟', async () => {
   await context.close();
 });
 
-test('有尚未儲存的編輯時，關閉分頁會跳出提醒', async () => {
+test('有尚未儲存的編輯時，關閉分頁會跳出提醒', chromiumOnly, async () => {
   const { page, context } = await openApp(env);
   await page.click('#btn-demo'); // 使用者點擊（瀏覽器要求有互動才會顯示離開提醒）
   let asked = false;
@@ -195,7 +198,7 @@ test('有尚未儲存的編輯時，關閉分頁會跳出提醒', async () => {
   await context.close();
 });
 
-test('複製圖片：剪貼簿中為 PNG，尺寸與輸出設定相同；Ctrl+C（未選取文字）也可複製', async () => {
+test('複製圖片：剪貼簿中為 PNG，尺寸與輸出設定相同；Ctrl+C（未選取文字）也可複製', chromiumOnly, async () => {
   const { page, context } = await openApp(env, { permissions: ['clipboard-read', 'clipboard-write'] });
   await page.evaluate(() => window.__APS__.loadDemo());
   await page.click('.panel-tabs [data-tab="export"]');
