@@ -20,6 +20,7 @@ import { renderComposition } from './render/renderer.js';
 import { attachInteraction } from './ui/interaction.js';
 import { bindPanel } from './ui/panel.js';
 import { attachShortcuts, MOD, renderShortcutHelp, SHIFT, IS_MAC } from './ui/shortcuts.js';
+import { attachAutoAlign } from './ui/autoAlignPanel.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -72,6 +73,7 @@ const wrap = $('#canvas-wrap');
 let layout = null;
 let activeGuideId = null;
 let renderQueued = false;
+let autoAlign = null; // AI 自動對齊面板（下方建立）
 let comparing = null; // 按住比較時的暫時畫面 { view, showing }
 
 function sizeCanvas() {
@@ -106,6 +108,7 @@ function render() {
     darkUI: isDarkUI(),
     logo: getImage(s.logo.imageId),
     activeGuideId,
+    markers: comparing ? null : autoAlign?.markers(s),
     showActive: !comparing && !!(getImage(s.photos.before.imageId) && getImage(s.photos.after.imageId)),
   });
 }
@@ -495,6 +498,16 @@ $('#btn-download').addEventListener('click', () => {
   toast('已開始下載（iPad：可在「檔案」App 的「下載項目」找到）');
 });
 
+/* ---------------- AI 自動對齊（本機 MediaPipe） ---------------- */
+autoAlign = attachAutoAlign({
+  store,
+  getImage,
+  getPreviewImage,
+  getLayout: () => computeLayout(canvas.width, canvas.height, store.state),
+  requestRender,
+  toast,
+});
+
 /* ---------------- 偏好設定：滾輪行為 ---------------- */
 $$('[data-pref]').forEach((g) => {
   $$('button', g).forEach((b) => b.addEventListener('click', () => {
@@ -599,6 +612,7 @@ window.__APS__ = {
   exportOpts,
   prefs,
   isComparing: () => !!comparing,
+  autoAlign: () => autoAlign,
   renderToCanvas,
   exportComposition,
   renderNow: render,

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <!-- 隱私保護：禁止任何網路連線（connect-src 'none'），照片無法被上傳 -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <!-- 隱私保護：只允許 blob:（本機記憶體網址），禁止任何對外網路連線，照片無法被上傳 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
@@ -139,6 +139,17 @@
         <!-- 調整 -->
         <section class="panel-section" data-section="adjust">
           <h2>影像調整與對齊</h2>
+          <div class="ai-box" id="ai-box">
+            <div class="ai-head">
+              <span class="ai-title">AI 自動對齊</span>
+              <span class="ai-badge">本機運算・不上傳</span>
+            </div>
+            <p class="note">偵測雙眼瞳孔與鼻尖，自動計算術後照片的旋轉、縮放與位置。適用於正面或斜面臉部照片。</p>
+            <label class="check"><input type="checkbox" id="ai-level" checked> 同時將術前照片的雙眼連線校正為水平</label>
+            <button class="btn primary block" id="btn-auto-align">自動對齊</button>
+            <label class="switch-row"><span>在畫面上顯示偵測點</span><input type="checkbox" class="switch" id="ai-show" checked></label>
+            <div class="ai-report" id="ai-report" aria-live="polite" hidden></div>
+          </div>
           <div class="field">
             <span class="field-label">調整對象</span>
             <div class="segmented full" data-active-switch>

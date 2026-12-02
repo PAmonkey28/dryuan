@@ -45,7 +45,9 @@ export async function openApp(env, contextOptions = {}, { showInfo = false } = {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  // MediaPipe（WebAssembly）會把一般資訊訊息以 console.error 輸出，忽略這類訊息
+  const benign = /^(INFO:|W\d{4}|I\d{4})|TensorFlow Lite|XNNPACK/;
+  page.on('console', (m) => m.type() === 'error' && !benign.test(m.text()) && errors.push(m.text()));
   await page.goto(env.base);
   await until(page, () => !!(window.__APS__ && window.__APS__.getLayout()));
   return { page, context, errors };

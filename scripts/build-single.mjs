@@ -43,6 +43,26 @@ const css = await readFile(join(ROOT, 'css/app.css'), 'utf8');
 const icon = Buffer.from(await readFile(join(ROOT, 'assets/icon.svg'))).toString('base64');
 // HEIC 解碼器（第三方，LGPL-3.0）以一般 script 內嵌，定義全域 libheif
 const heif = (await readFile(join(ROOT, 'js/vendor/libheif/libheif-bundle.js'), 'utf8')).replace(/<\/script/gi, '<\\/script');
+// MediaPipe（AI 自動對齊，Apache-2.0）：
+//  - vision_bundle.mjs 的 export 改為全域變數 __APS_MP_VISION__
+//  - wasm 載入程式以文字內嵌，啟動時轉成 blob: 網址（MediaPipe 需要以 <script src> 載入它）
+//  - wasm 與模型的 .asset.js（gzip + base64）直接內嵌
+const MP = join(ROOT, 'js/vendor/mediapipe');
+const esc = (t) => t.replace(/<\/script/gi, '<\\/script');
+const visionSrc = await readFile(join(MP, 'vision_bundle.mjs'), 'utf8');
+const visionGlobal = visionSrc
+  .replace(/export\s*\{([^}]*)\};?\s*(\/\/# sourceMappingURL=.*)?\s*$/, (_, list) =>
+    `window.__APS_MP_VISION__={${list.split(',').map((x) => { const [a, b] = x.trim().split(/\s+as\s+/); return `${b || a}:${a}`; }).join(',')}};`);
+if (visionGlobal === visionSrc) throw new Error('無法轉換 vision_bundle.mjs 的 export');
+const mpLoader = await readFile(join(MP, 'vision_wasm_internal.js'), 'utf8');
+const mpAssets = await Promise.all(['mp-wasm', 'mp-face-model'].map((n) => readFile(join(MP, `${n}.asset.js`), 'utf8')));
+const mpScripts = [
+  `<script type="module">\n${esc(visionGlobal)}\n</script>`,
+  // 載入程式以 base64 保存原始位元組（不受 HTML 特殊字元影響），啟動時轉成 blob: 網址
+  `<script>{const b=atob("${Buffer.from(mpLoader).toString('base64')}"),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);window.__APS_MP_LOADER_URL__=URL.createObjectURL(new Blob([u],{type:'text/javascript'}));}</script>`,
+  ...mpAssets.map((a) => `<script>\n${esc(a)}\n</script>`),
+].join('\n');
+
 let html = await readFile(join(ROOT, 'index.html'), 'utf8');
 html = html
   .replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
@@ -50,7 +70,7 @@ html = html
   .replace(/\s*<link rel="apple-touch-icon"[^>]*>/, '')
   .replace(/<link rel="icon"[^>]*>/, `<link rel="icon" href="data:image/svg+xml;base64,${icon}">`)
   .replace(/<link rel="stylesheet" href="css\/app.css">/, () => `<style>\n${css}\n</style>`)
-  .replace(/<script type="module" src="js\/main.js"><\/script>/, () => `<script>\n${heif}\n</script>\n<script type="module">\n${js}\n</script>`);
+  .replace(/<script type="module" src="js\/main.js"><\/script>/, () => `<script>\n${heif}\n</script>\n${mpScripts}\n<script type="module">\n${js}\n</script>`);
 
 await mkdir(join(ROOT, 'dist'), { recursive: true });
 const out = join(ROOT, 'dist/aesthetic-photo-studio.html');

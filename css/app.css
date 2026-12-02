@@ -363,4 +363,19 @@ kbd {
   font: 600 12px var(--font); white-space: nowrap;
 }
 
+/* ---------- AI 自動對齊 ---------- */
+.ai-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px 4px; margin: 8px 0 14px; background: var(--surface-2); }
+.ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ai-title { font-weight: 650; }
+.ai-badge { font-size: 11px; font-weight: 600; color: #1f8f4e; background: rgba(52, 199, 89, 0.15); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.ai-box .note { margin: 6px 0; }
+.ai-box .check { margin: 0; }
+.ai-box .switch-row { border-bottom: 0; }
+.ai-report { font-size: 13px; line-height: 1.55; padding: 8px 10px; margin: 4px 0 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+.ai-report ul { margin: 4px 0 0; padding-left: 18px; }
+.ai-report .warn { color: #b25000; }
+.ai-report.error { color: var(--danger); }
+:root[data-theme="dark"] .ai-report .warn { color: #ffb340; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ai-report .warn { color: #ffb340; } }
+
 [hidden] { display: none !important; }

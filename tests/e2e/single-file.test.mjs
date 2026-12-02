@@ -23,6 +23,12 @@ test('打包成單一 HTML 後可載入示範圖片並輸出', async () => {
     return [r.width, r.height];
   });
   assert.deepEqual(size, [1536, 1920]);
+  // AI 自動對齊在單檔版本中也可使用（MediaPipe 全部內嵌）
+  const report = await page.evaluate(async () => {
+    const r = await window.__APS__.autoAlign().run();
+    return r && r.report;
+  });
+  assert.ok(report && Math.abs(report.rotationAfter - -4) < 1, JSON.stringify(report));
   assert.deepEqual(errors, []);
   await context.close();
 });

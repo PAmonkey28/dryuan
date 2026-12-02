@@ -18,7 +18,7 @@
 6. [影像處理原理：座標、縮放、旋轉、裁切與 Canvas 輸出](#6-影像處理原理)
 7. [自動化測試](#7-自動化測試)
 8. [用 GitHub 管理版本與部署](#8-用-github-管理版本與部署)
-9. [後續導入 AI 臉部特徵辨識](#9-後續導入-ai-臉部特徵辨識)
+9. [AI 自動對齊（瀏覽器端 MediaPipe）](#9-ai-自動對齊瀏覽器端-mediapipe)
 10. [已知限制與下一版建議](#10-已知限制與下一版建議)
 
 ---
@@ -36,7 +36,8 @@
 | 版型文字 | 1:1、4:5、9:16、16:9、3:2；Before/After 標籤、日期、療程名稱、追蹤時間；背景顏色、間距、顯示／隱藏文字；診所 Logo（位置、大小） |
 | 輸出 | JPEG／PNG；長邊 1080／1920／2560 px；與預覽一致；系統分享（儲存到照片）、下載、長按圖片三種方式；不含 EXIF |
 | 介面 | 類 Apple 風格；iPad 橫向側邊面板、手機直式下方工具列；淺色／深色／自動；復原／重做（⌘Z / ⇧⌘Z） |
-| 隱私 | Content-Security-Policy 設定 `connect-src 'none'`：頁面**無法**對外連線，從技術上保證照片不會被上傳 |
+| AI 自動對齊 | 本機 MediaPipe 偵測瞳孔與鼻尖，自動計算旋轉、縮放、位置；顯示偵測點與頭部角度警告；可一次復原（見[第 9 節](#9-ai-自動對齊瀏覽器端-mediapipe)） |
+| 隱私 | Content-Security-Policy 設定 `connect-src blob:`：頁面**無法**對任何伺服器連線（只能讀取本機記憶體），從技術上保證照片不會被上傳 |
 
 ### 1.1 滑鼠、觸控板與鍵盤操作
 
@@ -71,7 +72,7 @@ node scripts/serve.mjs --host   # 讓同一個 Wi-Fi 的 iPad 也能連線（會
 
 也可以用任何靜態伺服器，例如 `npx serve .` 或 `python3 -m http.server`。
 
-**單檔版本**：`node scripts/build-single.mjs` 會產生 `dist/aesthetic-photo-studio.html`（約 1.5 MB，含 HEIC 解碼器），所有程式與樣式都在一個檔案內，可直接雙擊開啟。
+**單檔版本**：`node scripts/build-single.mjs` 會產生 `dist/aesthetic-photo-studio.html`（約 10 MB，含 HEIC 解碼器與 AI 模型），所有程式與樣式都在一個檔案內，可直接雙擊開啟。
 
 ### 2.1 在診所桌機的 Chrome 使用
 
@@ -116,7 +117,8 @@ node scripts/serve.mjs --host   # 讓同一個 Wi-Fi 的 iPad 也能連線（會
 │   │   ├── store.js         狀態管理＋復原／重做整合
 │   │   ├── history.js       復原／重做堆疊
 │   │   ├── exif.js          讀取／寫入 JPEG EXIF Orientation
-│   │   └── input.js         分辨滑鼠滾輪與觸控板、決定縮放或移動
+│   │   ├── input.js         分辨滑鼠滾輪與觸控板、決定縮放或移動
+│   │   └── autoAlign.js     由瞳孔與鼻尖計算自動對齊（純數學）
 │   ├── io/
 │   │   ├── imageLoader.js   讀取照片、EXIF 轉正、大圖縮小
 │   │   ├── heicDecoder.js   Chrome 中解碼 iPhone HEIC（需要時才載入）
@@ -126,8 +128,12 @@ node scripts/serve.mjs --host   # 讓同一個 Wi-Fi 的 iPad 也能連線（會
 │   └── ui/
 │       ├── interaction.js   觸控、滑鼠、觸控板手勢
 │       ├── panel.js         設定面板的資料綁定
-│       └── shortcuts.js     鍵盤快捷鍵（清單同時產生說明視窗）
-│   └── vendor/libheif/      第三方 HEIC 解碼器（LGPL-3.0，未修改）
+│       ├── shortcuts.js     鍵盤快捷鍵（清單同時產生說明視窗）
+│       └── autoAlignPanel.js AI 自動對齊按鈕與結果報告
+│   ├── ai/faceLandmarker.js 載入本機 MediaPipe、偵測瞳孔與鼻尖、估計頭部姿勢
+│   └── vendor/
+│       ├── libheif/         第三方 HEIC 解碼器（LGPL-3.0，未修改）
+│       └── mediapipe/       MediaPipe 函式庫與臉部模型（Apache-2.0）
 ├── tests/
 │   ├── unit/                單元測試（node:test，不需瀏覽器）
 │   ├── e2e/                 端對端測試（Playwright 操作真實瀏覽器）
@@ -137,6 +143,7 @@ node scripts/serve.mjs --host   # 讓同一個 Wi-Fi 的 iPad 也能連線（會
 │   ├── serve.mjs            本機伺服器
 │   ├── build-single.mjs     打包成單一 HTML
 │   ├── make-icons.mjs       產生 PNG 圖示
+│   ├── vendor-mediapipe.mjs 產生 MediaPipe 本機資源檔
 │   └── playwright.mjs       載入 Playwright
 ├── docs/
 │   ├── 開發紀錄.md            各階段學習筆記
@@ -235,7 +242,7 @@ iPad 的 `devicePixelRatio` 為 2：CSS 顯示 800 px 寬的畫布，實際像�
 
 ### 6.9 HEIC 與安全設定
 
-Chrome 不支援 HEIC，所以 App 內建 libheif 的 WebAssembly 版本（解碼程式已內嵌在 JS 檔中，不需下載）。WebAssembly 需要 CSP 加上 `'wasm-unsafe-eval'`；這只允許「編譯 WebAssembly」，不允許一般的 `eval()`。上傳封鎖（`connect-src 'none'`）沒有改變。另外選用的是 libheif 而不是 heic2any，因為後者需要 `unsafe-eval` 與 blob Worker，會削弱安全設定。
+Chrome 不支援 HEIC，所以 App 內建 libheif 的 WebAssembly 版本（解碼程式已內嵌在 JS 檔中，不需下載）。WebAssembly 需要 CSP 加上 `'wasm-unsafe-eval'`；這只允許「編譯 WebAssembly」，不允許一般的 `eval()`。上傳封鎖沒有改變（目前為 `connect-src blob:`，見第 9.3 節）。另外選用的是 libheif 而不是 heic2any，因為後者需要 `unsafe-eval` 與 blob Worker，會削弱安全設定。
 
 ### 6.10 EXIF 方向
 
@@ -262,7 +269,9 @@ npm test            # 全部
 | `e2e/touch.test.mjs` | 模擬 iPad 單指拖曳、雙指縮放、同步縮放、iPad 橫向版面、按鈕尺寸、手機直式、深色模式 |
 | `unit/input.test.js` | 以真實瀏覽器數值分辨 Windows 滑鼠、Mac 滑鼠、Firefox、觸控板、捏合；各種修飾鍵 |
 | `e2e/desktop.test.mjs` | 觸控板滑動移動、捏合與滾輪縮放、滾輪設定記憶、Shift 慢速拖曳、數字輸入、所有快捷鍵、注音輸入法、打字時不觸發、Ctrl+O/E、按住比較（空白鍵與按鈕）、1366×768 與 1920×1080 版面 |
-| `e2e/single-file.test.mjs` | 單檔打包版可運作 |
+| `unit/autoAlign.test.js` | 模擬已知旋轉／縮放／位移的臉部特徵點，驗證對齊後瞳孔與鼻尖完全重合；水平校正；並排模式；各種警告 |
+| `e2e/ai-align.test.mjs` | 示範圖片以「繪製時的真實座標」驗證對齊誤差 < 瞳孔距離 3%、無任何對外連線、一次復原、偵測不到臉的提示、偵測點不會輸出 |
+| `e2e/single-file.test.mjs` | 單檔打包版可運作（含 AI 自動對齊） |
 
 以 `APS_BROWSER=chrome npm run test:e2e` 可改用電腦上安裝的 Google Chrome 測試（例如在診所電腦或 Mac 上）。
 
@@ -310,24 +319,54 @@ git tag v1.0.0 && git push --tags    # 標記正式版本
 - **Windows + Google Chrome**（對應診所桌機）
 - Linux + WebKit（實驗性，失敗不阻擋）
 
-## 9. 後續導入 AI 臉部特徵辨識
+## 9. AI 自動對齊（瀏覽器端 MediaPipe）
 
-目標：自動找出眼角、鼻尖、下巴等特徵點，一鍵完成術前術後對齊。
+「調整」面板最上方的 **AI 自動對齊**：偵測兩張照片的雙眼瞳孔與鼻尖，自動計算術後照片的旋轉、縮放與位置。所有運算都在這台電腦的瀏覽器中完成，**照片 100% 不上傳**。
 
-**建議方案：Google MediaPipe Face Landmarker（瀏覽器端、離線）**
+### 9.1 使用方式
 
-1. **在裝置上執行**：MediaPipe 以 WebAssembly＋WebGL 在瀏覽器內運算，照片不需上傳。模型檔（約 3–4 MB）與 WASM 檔放在本專案中自行提供（不從 CDN 載入），維持 CSP 的 `connect-src 'self'` 限制。
-2. **取得特徵點**：輸出 478 個 3D 臉部特徵點，例如內外眼角（33、133、362、263）、鼻尖（1）、下巴（152）。
-3. **計算對齊變換**：取兩張照片的對應特徵點，用最小平方法求「相似變換」（只含縮放、旋轉、平移，Umeyama／Procrustes 演算法），再換算成本 App 的 `zoom`、`rotation`、`panX/panY`。只用相似變換而不用透視變形，才不會改變臉部形狀，符合醫療影像真實性原則。
-4. **頭部姿勢檢查**：由 3D 特徵點估算 yaw／pitch／roll，若兩張照片角度差異過大（例如 > 5°），提示「拍攝角度不一致，比較結果可能失真」。
-5. **介面**：「自動對齊」按鈕 → 顯示偵測到的特徵點供醫師確認 → 套用（可復原）。
-6. **模組位置**：新增 `js/ai/landmarks.js`（偵測）與 `js/core/align.js`（純數學，可單元測試）。
+1. 匯入術前與術後臉部照片（正面或斜面）。
+2. 調整 →「自動對齊」。第一次約需 1 秒載入模型，之後更快。
+3. 畫面上會標出偵測點（術前橘色、術後綠色：瞳孔圓圈、瞳孔連線、鼻尖），只在預覽中顯示，不會出現在輸出圖片。
+4. 閱讀結果報告與警告，用參考線或「按住空白鍵」確認；不滿意按「復原」（一次即可回到對齊前），或手動微調。
 
-注意：AI 特徵點只用於「對齊輔助」，不應自動產生療效數值或診斷；若未來加入測量（例如眼瞼高度），需標示誤差來源並進行臨床驗證。
+選項「同時將術前照片的雙眼連線校正為水平」：開啟時，術前照片會繞瞳孔中點旋轉到雙眼水平（瞳孔中點的畫面位置不變）；關閉時術前照片完全不動，只調整術後照片。
+
+### 9.2 計算方法（`js/core/autoAlign.js`）
+
+| 步驟 | 方法 |
+|---|---|
+| 特徵點 | MediaPipe Face Landmarker 478 點模型：虹膜中心（468、473）、鼻尖（1）；以靠近哪一側外眼角（33、263）判斷左右眼 |
+| 旋轉 | 術前：瞳孔連線角度 θ → 旋轉 −θ 使其水平。術後：旋轉到與術前相同的畫面角度 |
+| 縮放 | 讓畫面上的「瞳孔距離」與「瞳孔中點→鼻尖距離」都與術前一致，兩個比例取幾何平均 |
+| 位置 | 術後的瞳孔中點移到術前瞳孔中點的相對位置（`placePoint()` 解出 pan） |
+| 警告 | 兩個縮放比例相差 > 8%（抬頭低頭或表情不同）；鼻尖相對雙眼的偏移不同（轉頭）；MediaPipe 估計的頭部姿勢相差 > 5°；接近側面（> 30°）；多張臉 |
+
+只使用**相似變換**（平移、等比縮放、旋轉），不做透視校正或變形，符合臨床照片真實性。
+
+### 9.3 隱私與安全設計
+
+| 項目 | 做法 |
+|---|---|
+| 程式與模型 | `js/vendor/mediapipe/`：`@mediapipe/tasks-vision` 0.10.21 與 `face_landmarker.task`（皆 Apache-2.0）放在專案內，不從 Google CDN 載入 |
+| 載入方式 | wasm（9 MB）與模型（3.6 MB）經 gzip＋base64 包成 `.asset.js`，以 `<script>` 載入，在記憶體中用 `DecompressionStream` 解壓，再建立 `blob:` 網址交給 MediaPipe |
+| CSP | `connect-src blob:`：只允許讀取「本機記憶體中的 blob 網址」，任何 http/https 連線（包括同一網站）都會被瀏覽器拒絕 |
+| 驗證 | 自動化測試記錄所有網路請求，確認 AI 對齊過程中沒有任何對外連線 |
+| 何時載入 | 只在按下「自動對齊」時載入，平常開啟 App 不受影響 |
+
+更新 MediaPipe：見 `scripts/vendor-mediapipe.mjs` 開頭說明。
+
+### 9.4 準確度與限制
+
+- 以程式繪製、已知真實座標的示範圖片測試：瞳孔對齊誤差約為瞳孔距離的 1–2%，旋轉誤差約 0.2°。
+- **真實臨床照片的準確度尚未驗證**（本專案不使用真實病人照片測試）。請在診所以實際照片評估，並以目視確認每次結果。
+- 不適用：側面 90° 照片、頭頂（植髮）、身體部位（抽脂）——偵測不到臉時會提示改用手動對齊。
+- 眼瞼手術後腫脹、閉眼、強烈表情可能影響虹膜偵測。
+- AI 結果只用於「對齊輔助」，不產生任何療效數值或診斷。
 
 ## 10. 已知限制與下一版建議
 
-第三方授權：`js/vendor/libheif/` 為 libheif（LGPL-3.0），以未修改的獨立檔案形式提供，授權全文見該資料夾 `LICENSE`。
+第三方授權：`js/vendor/libheif/` 為 libheif（LGPL-3.0），`js/vendor/mediapipe/` 為 MediaPipe 函式庫與模型（Apache-2.0），皆以未修改的獨立檔案形式提供，授權全文見各資料夾 `LICENSE`。
 
 
 **已知限制**
@@ -349,5 +388,5 @@ git tag v1.0.0 && git push --tags    # 標記正式版本
 - 多時間點比較（術前／術後 1 個月／3 個月／6 個月）。
 - 雙張照片的「差異檢視」（以邊緣線條疊合，觀察輪廓變化）。
 - 匯出／匯入對齊設定（JSON，不含照片），方便日後重現同一版面。
-- AI 特徵點自動對齊（第 9 節）。
+- AI：以更多特徵點（眼角、下巴）做最小平方對齊；術前術後頭部姿勢差異的視覺化。
 - 浮水印與病人同意書紀錄欄位。

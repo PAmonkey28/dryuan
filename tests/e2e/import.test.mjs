@@ -23,6 +23,13 @@ test('隱私：CSP 禁止任何網路連線（照片無法被上傳）', async (
     catch { return 'blocked'; }
   });
   assert.equal(result, 'blocked');
+  // 連同一網站（例如 GitHub Pages 主機）也無法傳送；只允許讀取本機記憶體中的 blob:
+  const sameOrigin = await page.evaluate(async () => {
+    try { await fetch('/index.html', { method: 'POST', body: 'x' }); return 'sent'; } catch { return 'blocked'; }
+  });
+  assert.equal(sameOrigin, 'blocked');
+  const blob = await page.evaluate(async () => (await fetch(URL.createObjectURL(new Blob(['ok'])))).text());
+  assert.equal(blob, 'ok');
   await context.close();
 });
 

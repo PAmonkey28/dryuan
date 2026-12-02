@@ -226,6 +226,48 @@ function drawDivider(ctx, L, x, hair) {
   ctx.restore();
 }
 
+/** AI 偵測點（只在預覽顯示，不會輸出）：瞳孔、瞳孔連線、鼻尖 */
+const MARKER_COLORS = { before: '#ff9f0a', after: '#30d158' };
+function drawMarkers(ctx, state, L, getImage, markers, hair) {
+  for (const key of ['before', 'after']) {
+    const f = markers[key];
+    const img = getImage(state.photos[key].imageId);
+    // 疊合模式中完全看不見的那張照片，不畫它的偵測點
+    const hidden = state.mode === 'overlay' && ((key === 'after' && state.overlay.opacity === 0) || (key === 'before' && state.overlay.opacity === 1));
+    if (!f || !img || hidden) continue;
+    const m = photoMatrix(L.cells[key], img, state.photos[key], state.fit);
+    const map = (p) => ({ x: m.a * (p.x - img.width / 2) + m.c * (p.y - img.height / 2) + m.e, y: m.b * (p.x - img.width / 2) + m.d * (p.y - img.height / 2) + m.f });
+    const a = map(f.pupilL);
+    const b = map(f.pupilR);
+    const n = map(f.nose);
+    const c = L.cells[key];
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(c.x, c.y, c.w, c.h);
+    ctx.clip();
+    ctx.strokeStyle = MARKER_COLORS[key];
+    ctx.fillStyle = MARKER_COLORS[key];
+    ctx.lineWidth = 1.5 * hair;
+    ctx.setLineDash([5 * hair, 3 * hair]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2);
+    ctx.lineTo(n.x, n.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (const p of [a, b]) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5 * hair, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, 3.5 * hair, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 /**
  * 繪製整個版面。
  * @param {CanvasRenderingContext2D} ctx
@@ -274,6 +316,7 @@ export function renderComposition(ctx, W, H, state, getImage, opts = {}) {
   drawLogo(ctx, state, opts.logo || null, W, H, L);
 
   if (preview || state.guides.export) drawGuides(ctx, state, L, W, H, hair, opts.activeGuideId);
+  if (preview && opts.markers) drawMarkers(ctx, state, L, getImage, opts.markers, hair);
 
   // 預覽時，用細框標示目前調整中的照片
   if (preview && !L.shared && opts.showActive) {
