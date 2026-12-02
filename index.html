@@ -107,6 +107,16 @@
       <div class="panel-body">
         <!-- 照片 -->
         <section class="panel-section" data-section="photos">
+          <div class="project-box">
+            <div class="ai-head"><span class="ai-title">專案檔</span><span class="ai-badge" id="dirty-badge" hidden>尚未儲存</span></div>
+            <div class="btn-row">
+              <button class="btn" id="btn-project-open">開啟專案</button>
+              <button class="btn primary" id="btn-project-save">儲存專案</button>
+            </div>
+            <label class="check"><input type="checkbox" id="project-photos" checked> 專案檔包含術前術後照片</label>
+            <p class="note">保存對齊、版面與文字設定，下次可繼續編輯。檔案存在您指定的位置，不會上傳。包含照片時檔案含病人影像，請依病歷資料規範保管；不包含時，開啟後需重新匯入同一張照片。</p>
+            <input type="file" id="project-input" accept=".apsproj,application/json" hidden>
+          </div>
           <h2>照片匯入</h2>
           <div class="import-grid">
             <div class="import-card" data-import="before">
@@ -341,6 +351,7 @@
             <p class="note" id="export-size-note"></p>
           </div>
           <button class="btn primary block" id="btn-export"><svg><use href="#i-export"/></svg>產生圖片</button>
+          <button class="btn block" id="btn-copy" style="margin-top:8px">複製圖片（貼到簡報、LINE）</button>
           <ul class="note-list">
             <li>輸出結果與預覽畫面的裁切、縮放、旋轉及排列相同；滑動與疊合模式會依目前畫面產生靜態圖片。</li>
             <li>輸出圖片為重新繪製的新檔案，不含原始照片的 EXIF、拍攝地點（GPS）等資訊，也不會修改原始照片。</li>
@@ -361,6 +372,7 @@
     <p class="note center" id="export-info"></p>
     <div class="btn-row center">
       <button class="btn primary" id="btn-share"><svg><use href="#i-share"/></svg>分享／儲存到照片</button>
+      <button class="btn" id="btn-copy-dialog">複製圖片</button>
       <button class="btn" id="btn-download"><svg><use href="#i-export"/></svg>下載檔案</button>
     </div>
     <p class="note center">若按鈕無法使用：在 iPad / iPhone 上<strong>長按上方圖片</strong>，選擇「加入『照片』」或「分享」。</p>

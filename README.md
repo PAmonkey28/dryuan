@@ -35,6 +35,8 @@
 | 比較模式 | 左右並排、上下排列、滑動比較（可拖曳分隔線）、半透明疊合（透明度 0–100%）；切換模式保留所有調整 |
 | 版型文字 | 1:1、4:5、9:16、16:9、3:2；Before/After 標籤、日期、療程名稱、追蹤時間；背景顏色、間距、顯示／隱藏文字；診所 Logo（位置、大小） |
 | 輸出 | JPEG／PNG；長邊 1080／1920／2560 px；與預覽一致；系統分享（儲存到照片）、下載、長按圖片三種方式；不含 EXIF |
+| 複製圖片 | 一鍵（或 Ctrl/⌘+C）把目前畫面以 PNG 複製到剪貼簿，直接貼到 PowerPoint、Keynote、LINE、Word |
+| 專案檔 | 儲存／開啟 `.apsproj`：對齊、版面、文字、Logo，可選擇是否包含照片（原始檔、不重新壓縮）；Chrome 可選擇存檔位置；未儲存提醒；開錯檔案可復原（見 [6.11](#611-專案檔與剪貼簿)） |
 | 介面 | 類 Apple 風格；iPad 橫向側邊面板、手機直式下方工具列；淺色／深色／自動；復原／重做（⌘Z / ⇧⌘Z） |
 | AI 自動對齊 | 本機 MediaPipe 偵測瞳孔與鼻尖，自動計算旋轉、縮放、位置；顯示偵測點與頭部角度警告；可一次復原（見[第 9 節](#9-ai-自動對齊瀏覽器端-mediapipe)） |
 | 隱私 | Content-Security-Policy 設定 `connect-src blob:`：頁面**無法**對任何伺服器連線（只能讀取本機記憶體），從技術上保證照片不會被上傳 |
@@ -58,6 +60,7 @@
 | `B` / `A` / `Tab` | 調整術前／術後／切換 | `[` `]`（Shift） | 旋轉 ±0.1°（±1°） |
 | `+` `−`（Shift） | 縮放 ±5%（±1%） | 方向鍵（Shift） | 微調位置 |
 | `S` / `G` / `C` | 同步／九宮格／中心線 | Ctrl(⌘)+O / E | 開啟照片／輸出 |
+| Ctrl(⌘)+S | 儲存專案 | Ctrl(⌘)+C | 複製輸出圖片（未選取文字時） |
 | Ctrl(⌘)+Z | 復原 | Ctrl+Y（⇧⌘Z） | 重做 |
 
 ## 2. 如何執行
@@ -118,10 +121,14 @@ node scripts/serve.mjs --host   # 讓同一個 Wi-Fi 的 iPad 也能連線（會
 │   │   ├── history.js       復原／重做堆疊
 │   │   ├── exif.js          讀取／寫入 JPEG EXIF Orientation
 │   │   ├── input.js         分辨滑鼠滾輪與觸控板、決定縮放或移動
-│   │   └── autoAlign.js     由瞳孔與鼻尖計算自動對齊（純數學）
+│   │   ├── autoAlign.js     由瞳孔與鼻尖計算自動對齊（純數學）
+│   │   └── project.js       專案檔格式、驗證與清理（純函式）
 │   ├── io/
 │   │   ├── imageLoader.js   讀取照片、EXIF 轉正、大圖縮小
 │   │   ├── heicDecoder.js   Chrome 中解碼 iPhone HEIC（需要時才載入）
+│   │   ├── projectFile.js   建立／開啟專案檔（照片 base64）
+│   │   ├── saveFile.js      Chrome「另存新檔」視窗，其他瀏覽器改為下載
+│   │   └── clipboard.js     複製 PNG 到剪貼簿
 │   │   ├── exporter.js      輸出 JPEG/PNG、分享、下載
 │   │   └── demoImages.js    程式繪製的示範圖片
 │   ├── render/renderer.js   ★ 繪製整個版面（預覽與輸出共用）
@@ -248,6 +255,25 @@ Chrome 不支援 HEIC，所以 App 內建 libheif 的 WebAssembly 版本（解�
 
 手機拍攝時像素以感光元件方向儲存，再用 EXIF Orientation（1–8）標示如何旋轉。現代瀏覽器多會自動套用，但舊版 Safari 不會。本 App 會產生一張帶 Orientation=6 的 2×1 測試 JPEG，看瀏覽器解碼後是否變成 1×2，再決定是否手動轉正（`exif.js` 的 `orientationTransform()`）。
 
+### 6.11 專案檔與剪貼簿
+
+**專案檔（`.apsproj`）** 是 JSON 文字檔：
+
+```json
+{ "app": "aesthetic-photo-studio", "format": 1, "savedAt": "…", "includesPhotos": true,
+  "state": { "mode": "overlay", "photos": { "before": { "zoom": 1, "panX": 0, … } }, … },
+  "images": { "before": { "name": "IMG_0101.HEIC", "width": 4032, "height": 3024, "mime": "image/heic", "data": "<base64>" }, … } }
+```
+
+- 照片存的是**匯入時的原始檔案**（HEIC 就存 HEIC），不重新壓縮，畫質不變；開啟時重新解碼並處理 EXIF 方向。
+- 不含照片時只存檔名與尺寸。開啟後重新匯入**相同尺寸**的照片，會自動套回原本的對齊設定。
+- 開啟的檔案視為不可信輸入：`js/core/project.js` 的 `sanitizeState()` 逐欄檢查型別與範圍、限制文字長度、只接受圖片格式。
+- 儲存位置：Chrome／Edge 使用「另存新檔」視窗（File System Access API，先開視窗再產生檔案，避免瀏覽器的使用者操作時限）；其他瀏覽器改為下載。
+- 有尚未儲存的變更時，「照片」面板顯示「尚未儲存」、分頁標題出現 ●，關閉分頁前瀏覽器會提醒。
+- 開啟專案是一般操作，按「復原」可回到開啟前的編輯。
+
+**複製圖片**：以 `navigator.clipboard.write()` 寫入 PNG（剪貼簿普遍只支援 PNG），尺寸依「輸出」面板的解析度。需要安全連線（https、localhost 或本機檔案）；用區域網路 http 開啟時無法使用，可在輸出預覽圖上按右鍵複製。
+
 ## 7. 自動化測試
 
 ```bash
@@ -271,6 +297,8 @@ npm test            # 全部
 | `e2e/desktop.test.mjs` | 觸控板滑動移動、捏合與滾輪縮放、滾輪設定記憶、Shift 慢速拖曳、數字輸入、所有快捷鍵、注音輸入法、打字時不觸發、Ctrl+O/E、按住比較（空白鍵與按鈕）、1366×768 與 1920×1080 版面 |
 | `unit/autoAlign.test.js` | 模擬已知旋轉／縮放／位移的臉部特徵點，驗證對齊後瞳孔與鼻尖完全重合；水平校正；並排模式；各種警告 |
 | `e2e/ai-align.test.mjs` | 示範圖片以「繪製時的真實座標」驗證對齊誤差 < 瞳孔距離 3%、無任何對外連線、一次復原、偵測不到臉的提示、偵測點不會輸出 |
+| `unit/project.test.js` | 存檔再讀回相同、錯誤檔案的中文訊息、惡意／損壞數值的清理、不支援格式與損壞 base64、檔名 |
+| `e2e/project-clipboard.test.mjs` | 含照片存檔→新頁面開啟後設定與畫面相同（含 Logo）、不含照片的重新連結與尺寸不符、另存新檔視窗與下載備援、Ctrl+S、無效檔案、開啟後復原、拖曳開啟、離開提醒、剪貼簿 PNG 尺寸與 Ctrl+C |
 | `e2e/single-file.test.mjs` | 單檔打包版可運作（含 AI 自動對齊） |
 
 以 `APS_BROWSER=chrome npm run test:e2e` 可改用電腦上安裝的 Google Chrome 測試（例如在診所電腦或 Mac 上）。
@@ -380,8 +408,8 @@ git tag v1.0.0 && git push --tags    # 標記正式版本
 
 **下一版（V1.1 / V2）建議**
 
-- 儲存／開啟專案檔（對齊設定、文字，可選擇是否包含照片），存在本機。
-- 輸出：Ctrl(⌘)+C 複製圖片貼到簡報；Chrome「另存新檔」視窗選擇位置與檔名；3840 px 輸出。
+- 輸出圖片也使用 Chrome「另存新檔」視窗；3840 px 輸出。
+- 專案檔加密（以密碼保護含病人影像的專案）。
 
 - 離線使用（Service Worker），加入主畫面後無網路也能開啟。
 - 兩指旋轉手勢、Apple Pencil 精細拖曳模式。

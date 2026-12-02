@@ -21,6 +21,10 @@ import { attachInteraction } from './ui/interaction.js';
 import { bindPanel } from './ui/panel.js';
 import { attachShortcuts, MOD, renderShortcutHelp, SHIFT, IS_MAC } from './ui/shortcuts.js';
 import { attachAutoAlign } from './ui/autoAlignPanel.js';
+import { projectFilename, ProjectError, PROJECT_EXT, serializableState } from './core/project.js';
+import { createProjectBlob, readProjectFile } from './io/projectFile.js';
+import { saveFile, canPickSaveLocation } from './io/saveFile.js';
+import { canCopyImage, copyImageToClipboard } from './io/clipboard.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -66,6 +70,8 @@ function readPref(key, allowed, fallback) {
   }
 }
 const prefs = { wheel: readPref('wheel', WHEEL_MODES, 'auto') };
+// 開啟「未含照片」的專案後，等待重新匯入的照片資訊 { name, width, height }
+const pendingRelink = { before: null, after: null };
 
 /* ---------------- 預覽畫布 ---------------- */
 const canvas = $('#preview');
@@ -132,15 +138,18 @@ const thumbCache = { before: null, after: null };
 function syncThumbs(s) {
   for (const key of ['before', 'after']) {
     const id = s.photos[key].imageId;
-    if (thumbCache[key] === id) continue;
-    thumbCache[key] = id;
+    const pend = !id && pendingRelink[key] ? pendingRelink[key] : null;
+    const cacheKey = pend ? `pending:${pend.name}` : id;
+    if (thumbCache[key] === cacheKey) continue;
+    thumbCache[key] = cacheKey;
     const box = $(`[data-thumb="${key}"]`);
     const meta = $(`[data-meta="${key}"]`);
     const img = getImage(id);
     box.textContent = '';
     if (!img) {
       box.innerHTML = '<span>拖曳照片到此<br>或點下方按鈕</span>';
-      meta.textContent = '';
+      meta.textContent = pend ? `需重新匯入：${pend.name}（${pend.width}×${pend.height}），對齊設定會保留` : '';
+      meta.classList.toggle('pending', !!pend);
       continue;
     }
     const t = document.createElement('canvas');
@@ -235,11 +244,22 @@ async function importFile(key, file) {
   try {
     const img = await loadImageFile(file);
     const id = registerImage(img);
-    let s = setImage(store.state, key, id);
+    const label = key === 'before' ? '術前' : '術後';
+    const relink = pendingRelink[key];
+    pendingRelink[key] = null;
+    let s;
+    let msg = img.supportedType ? `已匯入${label}照片` : `已匯入${label}照片（非標準格式，建議改用 JPEG／PNG／WebP）`;
+    if (relink && relink.width === img.width && relink.height === img.height) {
+      // 專案未含照片：重新匯入同一張照片時保留原本的對齊設定
+      s = { ...store.state, photos: { ...store.state.photos, [key]: { ...store.state.photos[key], imageId: id } } };
+      msg = `已重新連結${label}照片，保留原本的對齊設定`;
+    } else {
+      s = setImage(store.state, key, id);
+      if (relink) msg = `${label}照片尺寸與專案記錄不同（${relink.width}×${relink.height}），已重設對齊`;
+    }
     s = { ...s, active: key };
     store.set(s);
-    const label = key === 'before' ? '術前' : '術後';
-    toast(img.supportedType ? `已匯入${label}照片` : `已匯入${label}照片（非標準格式，建議改用 JPEG／PNG／WebP）`);
+    toast(msg);
     return id;
   } catch (err) {
     console.error(err);
@@ -251,6 +271,7 @@ async function importFile(key, file) {
 $$('[data-pick]').forEach((b) => b.addEventListener('click', () => pickFile(b.dataset.pick)));
 $$('[data-clear]').forEach((b) => b.addEventListener('click', () => store.set(clearImage(store.state, b.dataset.clear))));
 $('#btn-swap').addEventListener('click', () => {
+  [pendingRelink.before, pendingRelink.after] = [pendingRelink.after, pendingRelink.before];
   store.set(swapPhotos(store.state));
   toast('已交換術前／術後照片');
 });
@@ -287,6 +308,11 @@ workspace.addEventListener('drop', (e) => {
   dragDepth = 0;
   workspace.classList.remove('dragging');
   const files = [...(e.dataTransfer?.files || [])];
+  const proj = files.find((f) => f.name.toLowerCase().endsWith(PROJECT_EXT));
+  if (proj) {
+    openProject(proj);
+    return;
+  }
   if (!files.length) return;
   if (files.length >= 2) {
     importFile('before', files[0]).then(() => importFile('after', files[1]));
@@ -584,12 +610,141 @@ const shortcutActions = {
   toggleGrid: () => store.set(setPath(store.state, 'guides.grid', !store.state.guides.grid)),
   toggleCenter: () => store.set(setPath(store.state, 'guides.center', !store.state.guides.center)),
   showHelp: () => openDialog(keysDialog),
+  saveProject: () => saveProject(),
+  copyImage: () => copyImage(),
+  // 有選取文字時讓瀏覽器照常複製文字
+  canCopyNow: () => (window.getSelection?.().isCollapsed ?? true) && hasAnyImage(),
 };
 renderShortcutHelp($('#keys-list'), attachShortcuts(shortcutActions));
 $('#btn-keys').addEventListener('click', () => openDialog(keysDialog));
 $('#btn-undo').title = `復原（${MOD}${IS_MAC ? '' : '+'}Z）`;
 $('#btn-redo').title = IS_MAC ? `重做（${SHIFT}${MOD}Z）` : '重做（Ctrl+Y）';
 $('#btn-compare').title = '按住比較（也可以按住空白鍵）';
+
+/* ---------------- 專案檔：儲存與開啟 ---------------- */
+const hasAnyImage = () => !!(getImage(store.state.photos.before.imageId) || getImage(store.state.photos.after.imageId));
+// 「已儲存」的基準：最後一次儲存或開啟時的設定與照片
+const snapshotOf = (s) => JSON.stringify({ st: serializableState(s), ids: [s.photos.before.imageId, s.photos.after.imageId, s.logo.imageId] });
+let savedSnapshot = snapshotOf(store.state);
+function isDirty() {
+  return hasAnyImage() && snapshotOf(store.state) !== savedSnapshot;
+}
+const baseTitle = document.title;
+function syncDirty() {
+  const d = isDirty();
+  $('#dirty-badge').hidden = !d;
+  document.title = d ? `● ${baseTitle}` : baseTitle;
+}
+store.subscribe(syncDirty);
+// 關閉分頁或重新整理前，若有尚未儲存的編輯則提醒
+window.addEventListener('beforeunload', (e) => {
+  if (!isDirty()) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+
+async function saveProject() {
+  const s = store.state;
+  if (!hasAnyImage()) {
+    toast('請先匯入照片', { error: true });
+    return null;
+  }
+  const includePhotos = $('#project-photos').checked;
+  try {
+    const r = await saveFile({
+      suggestedName: projectFilename(),
+      description: 'Aesthetic Photo Studio 專案',
+      mime: 'application/json',
+      extensions: [PROJECT_EXT],
+      produce: async () => {
+        toast('儲存專案中…', { ms: 15000 });
+        return createProjectBlob({ state: s, getImage, includePhotos });
+      },
+    });
+    if (r.result === 'cancelled') {
+      $('#toast').classList.remove('show');
+      return r;
+    }
+    savedSnapshot = snapshotOf(s);
+    syncDirty();
+    const size = r.blob ? `（${(r.blob.size / 1048576).toFixed(1)} MB）` : '';
+    toast(r.result === 'saved' ? `已儲存專案：${r.name}${size}` : `已下載專案檔：${r.name}${size}`);
+    return r;
+  } catch (err) {
+    console.error(err);
+    toast(`儲存失敗：${err.message || err}`, { error: true });
+    return null;
+  }
+}
+
+async function openProject(file) {
+  toast(`開啟專案中：${file.name}`, { ms: 15000 });
+  try {
+    const p = await readProjectFile(file, loadImageFile);
+    const s = { ...p.state, active: 'before' };
+    for (const key of ['before', 'after']) {
+      if (p.loaded[key]) s.photos[key].imageId = registerImage(p.loaded[key]);
+      pendingRelink[key] = p.pending[key];
+    }
+    if (p.loaded.logo) s.logo.imageId = registerImage(p.loaded.logo);
+    autoAlign?.detections.clear();
+    // 以一般操作寫入：開錯檔案時可按「復原」回到原本的編輯
+    store.set(s);
+    savedSnapshot = snapshotOf(store.state);
+    syncDirty();
+    const need = ['before', 'after'].filter((k) => p.pending[k]).map((k) => (k === 'before' ? '術前' : '術後'));
+    const notes = [...p.warnings];
+    if (need.length) notes.unshift(`專案未包含照片，請重新匯入${need.join('與')}照片（對齊設定會保留）`);
+    showTab('photos');
+    toast(notes.length ? `已開啟專案。${notes.join('；')}` : '已開啟專案', { ms: notes.length ? 8000 : 2600 });
+    return p;
+  } catch (err) {
+    console.error(err);
+    toast(err instanceof ProjectError ? err.message : `無法開啟專案：${err.message || err}`, { error: true });
+    return null;
+  }
+}
+
+const projectInput = $('#project-input');
+$('#btn-project-open').addEventListener('click', () => {
+  projectInput.value = '';
+  projectInput.click();
+});
+projectInput.addEventListener('change', () => {
+  const f = projectInput.files && projectInput.files[0];
+  if (f) openProject(f);
+});
+$('#btn-project-save').addEventListener('click', () => saveProject());
+$('#btn-project-save').title = canPickSaveLocation() ? `儲存專案（${MOD}${IS_MAC ? '' : '+'}S），可選擇位置` : `儲存專案（${MOD}${IS_MAC ? '' : '+'}S）`;
+
+/* ---------------- 複製圖片到剪貼簿 ---------------- */
+async function copyImage() {
+  const s = store.state;
+  if (!hasAnyImage()) {
+    toast('請先匯入照片', { error: true });
+    return false;
+  }
+  try {
+    // 剪貼簿使用 PNG；若剛輸出的就是 PNG 直接沿用，否則依目前設定重新繪製
+    const reuse = lastExport && lastExport.mime === 'image/png' && exportDialog.open;
+    const blob = reuse
+      ? lastExport.blob
+      : exportComposition({ state: s, getImage, logo: getImage(s.logo.imageId), format: 'png', longEdge: exportOpts.longEdge }).then((r) => r.blob);
+    await copyImageToClipboard(blob);
+    toast('已複製圖片，可直接貼到簡報、LINE 或文件（Ctrl/⌘+V）');
+    return true;
+  } catch (err) {
+    console.error(err);
+    toast(err.message && /不支援/.test(err.message) ? err.message : '無法複製圖片。請在輸出預覽圖上按右鍵 →「複製圖片」。', { error: true });
+    return false;
+  }
+}
+$('#btn-copy').addEventListener('click', () => copyImage());
+$('#btn-copy-dialog').addEventListener('click', () => copyImage());
+if (!canCopyImage()) {
+  $('#btn-copy').title = '此瀏覽器或連線方式不支援，請在輸出預覽圖上按右鍵複製';
+}
+
 
 // iOS Safari：阻止整頁的雙指縮放（畫布本身另有處理）
 document.addEventListener('gesturestart', (e) => e.preventDefault());
@@ -613,6 +768,11 @@ window.__APS__ = {
   prefs,
   isComparing: () => !!comparing,
   autoAlign: () => autoAlign,
+  saveProject,
+  openProject,
+  copyImage,
+  isDirty,
+  pendingRelink,
   renderToCanvas,
   exportComposition,
   renderNow: render,

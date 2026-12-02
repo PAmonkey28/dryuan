@@ -22,7 +22,9 @@ export function shortcutList(a) {
       group: '檔案與編輯',
       items: [
         { keys: [MOD, 'O'], label: '開啟照片（目前調整的那張）', mod: true, match: (e) => e.code === 'KeyO', run: a.openPhoto },
+        { keys: [MOD, 'S'], label: '儲存專案', mod: true, match: (e) => e.code === 'KeyS' && !e.shiftKey, run: a.saveProject },
         { keys: [MOD, 'E'], label: '輸出圖片', mod: true, match: (e) => e.code === 'KeyE', run: a.exportImage },
+        { keys: [MOD, 'C'], label: '複製輸出圖片（未選取文字時）', mod: true, match: (e) => e.code === 'KeyC' && !e.shiftKey && a.canCopyNow(), run: a.copyImage },
         { keys: [MOD, 'Z'], label: '復原', mod: true, match: (e) => e.code === 'KeyZ' && !e.shiftKey, run: a.undo },
         { keys: IS_MAC ? [SHIFT, MOD, 'Z'] : ['Ctrl', 'Y'], label: '重做', mod: true, match: (e) => (e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY', run: a.redo },
       ],
@@ -119,7 +121,7 @@ export function attachShortcuts(actions, target = window) {
     for (const it of items) {
       if (!!it.mod !== mod || e.altKey) continue;
       // 打字時只允許開檔與輸出（不攔截復原，讓輸入框自己復原文字）
-      if (typing && !(it.mod && /KeyO|KeyE/.test(e.code))) continue;
+      if (typing && !(it.mod && /KeyO|KeyE|KeyS/.test(e.code))) continue;
       if (!it.match(e)) continue;
       if (it.hold && e.repeat) {
         e.preventDefault();

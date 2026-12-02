@@ -136,5 +136,6 @@ export async function loadImageFile(file, { maxEdge = DEFAULT_MAX_EDGE } = {}) {
     originalHeight: o.height,
     downscaled: scale < 1,
     supportedType: isSupportedFile(file),
+    source: file, // 原始檔案（儲存專案時使用，不重新壓縮）
   };
 }
