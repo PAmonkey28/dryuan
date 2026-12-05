@@ -96,6 +96,11 @@ export function attachInteraction(canvas, app) {
     pointers.set(e.pointerId, p);
 
     if (pointers.size === 1) {
+      // 分析工具（區域框、標記點、筆刷）優先處理；它不處理時才是一般的照片拖曳
+      if (app.tool && app.tool.down(p, e, pxPerCss())) {
+        gesture = { custom: true };
+        return;
+      }
       const hit = hitTest(p, e.pointerType);
       gesture = { hit, start: p, last: p, moved: false, changed: false };
       if (hit?.type === 'photo' && !app.getLayout().shared && app.getState().active !== hit.key) {
@@ -114,6 +119,10 @@ export function attachInteraction(canvas, app) {
     e.preventDefault();
     const p = toCanvas(e);
     pointers.set(e.pointerId, p);
+    if (gesture.custom) {
+      app.tool.move(p, e, pxPerCss());
+      return;
+    }
     const s = app.getState();
     const L = app.getLayout();
     const hit = gesture.hit;
@@ -165,6 +174,13 @@ export function attachInteraction(canvas, app) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
     if (!gesture) return;
+    if (gesture.custom) {
+      if (pointers.size === 0) {
+        gesture = null;
+        app.tool.up();
+      }
+      return;
+    }
 
     if (pointers.size === 1) {
       // 雙指變單指：從剩下那根手指繼續拖曳，避免畫面跳動
@@ -214,6 +230,11 @@ export function attachInteraction(canvas, app) {
 
   function onHover(e) {
     if (gesture || e.pointerType !== 'mouse') return;
+    const toolCursor = app.tool && app.tool.cursor(toCanvas(e), pxPerCss());
+    if (toolCursor) {
+      canvas.style.cursor = toolCursor;
+      return;
+    }
     const hit = hitTest(toCanvas(e), 'mouse');
     canvas.style.cursor = !hit ? 'default'
       : hit.type === 'guide' ? (hit.axis === 'h' ? 'row-resize' : 'col-resize')

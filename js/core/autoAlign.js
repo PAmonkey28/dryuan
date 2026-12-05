@@ -132,3 +132,36 @@ export function screenPoints(face, img, cell, t, fit) {
   };
   return { pupilL: map(face.pupilL), pupilR: map(face.pupilR), nose: map(face.nose) };
 }
+
+/**
+ * 兩點手動對齊：使用者在兩張照片上各標記兩個相同的固定標記（例如髮旋中心與一顆痣）。
+ * 術前照片不動；術後照片旋轉、縮放、移動，使兩個標記落在與術前相同的相對位置。
+ * 適用於 AI 偵測不到臉的照片（頭頂、身體部位）。
+ * @param {object} p.points { before:[{x,y},{x,y}], after:[{x,y},{x,y}] } 影像像素座標
+ */
+export function computeTwoPointAlign({ state, layout, images, points }) {
+  const fit = state.fit;
+  const cB = layout.cells.before;
+  const cA = layout.cells.after;
+  const iB = images.before;
+  const iA = images.after;
+  const [b1, b2] = points.before;
+  const [a1, a2] = points.after;
+  const dB = dist(b1, b2);
+  const dA = dist(a1, a2);
+  const minB = Math.max(iB.width, iB.height) * 0.02;
+  const minA = Math.max(iA.width, iA.height) * 0.02;
+  if (dB < minB || dA < minA) throw new Error('兩個標記點距離太近，請選擇相距較遠的兩個標記');
+  const tB = state.photos.before;
+  const angB = deg(Math.atan2(b2.y - b1.y, b2.x - b1.x));
+  const angA = deg(Math.atan2(a2.y - a1.y, a2.x - a1.x));
+  const baseB = baseScale(iB.width, iB.height, cB.w, cB.h, fit);
+  const baseA = baseScale(iA.width, iA.height, cA.w, cA.h, fit);
+  const zoom = clamp((dB * baseB * tB.zoom) / (dA * baseA), MIN_ZOOM, MAX_ZOOM);
+  let tA = { ...state.photos.after, rotation: normalizeAngle(angB + tB.rotation - angA), zoom };
+  const midB = centered(mid(b1, b2), iB);
+  const screenMidB = applyMatrix(photoMatrix(cB, iB, tB, fit), midB.x, midB.y);
+  const target = mapPointBetweenCells(screenMidB.x, screenMidB.y, cB, cA);
+  tA = placePoint(tA, centered(mid(a1, a2), iA), target, cA, iA, fit);
+  return { after: tA, report: { rotationAfter: tA.rotation, zoomAfter: zoom, distanceRatio: dB / dA } };
+}

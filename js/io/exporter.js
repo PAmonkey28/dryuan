@@ -36,18 +36,18 @@ export function canvasToBlob(canvas, mime, quality) {
 }
 
 /** 以指定尺寸繪製版面，回傳 Canvas（測試也會使用）。 */
-export function renderToCanvas(state, getImage, logo, width, height) {
+export function renderToCanvas(state, getImage, logo, width, height, extra = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  renderComposition(ctx, width, height, state, getImage, { preview: false, logo });
+  renderComposition(ctx, width, height, state, getImage, { ...extra, preview: false, logo });
   return canvas;
 }
 
-export async function exportComposition({ state, getImage, logo, format = 'jpeg', longEdge = 1920, quality = 0.92 }) {
+export async function exportComposition({ state, getImage, logo, format = 'jpeg', longEdge = 1920, quality = 0.92, extra = {} }) {
   const { width, height } = exportSize(state.aspect, longEdge);
-  const canvas = renderToCanvas(state, getImage, logo, width, height);
+  const canvas = renderToCanvas(state, getImage, logo, width, height, extra);
   const f = FORMATS[format] || FORMATS.jpeg;
   const blob = await canvasToBlob(canvas, f.mime, f.mime === 'image/jpeg' ? quality : undefined);
   // 釋放大型 Canvas 記憶體（iOS Safari 對 Canvas 總記憶體有限制）

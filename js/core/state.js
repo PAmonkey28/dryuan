@@ -40,6 +40,10 @@ export function createInitialState() {
     },
     style: { bg: '#ffffff', gap: 0.015 },
     logo: { imageId: null, position: 'br', size: 0.18 },
+    // 分析檢視：兩張照片共用的顯示濾鏡（不影響數值分析）
+    view: { gray: false, brightness: 0, contrast: 0, export: false },
+    // 頭髮覆蓋分析：比較區域以「格子的相對位置」記錄（兩張照片對齊後即為同一解剖區域）
+    hair: { roi: { x: 0.3, y: 0.39, w: 0.4, h: 0.22, shape: 'ellipse' }, showRoi: false, showMask: true, exportMask: false },
   };
 }
 

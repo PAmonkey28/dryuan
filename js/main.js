@@ -13,7 +13,9 @@ import {
 } from './core/state.js';
 import { WHEEL_MODES } from './core/input.js';
 import { createStore } from './core/store.js';
-import { createDemoImage } from './io/demoImages.js';
+import { createDemoImage, createHairDemoImage } from './io/demoImages.js';
+import { applyView, describeView, isIdentityView, viewKey } from './core/filters.js';
+import { attachHair } from './ui/hairPanel.js';
 import { canShareFile, downloadBlob, exportComposition, renderToCanvas, shareFile } from './io/exporter.js';
 import { ACCEPT_ATTR, loadImageFile } from './io/imageLoader.js';
 import { renderComposition } from './render/renderer.js';
@@ -56,6 +58,43 @@ function registerImage(img) {
 const getImage = (id) => (id && images.get(id)) || null;
 const getPreviewImage = (id) => (id && (previewImages.get(id) || images.get(id))) || null;
 
+/* 顯示濾鏡（灰階／亮度／對比）：兩張照片共用同一組設定，結果依設定快取。
+ * 只影響畫面顯示；頭髮分析一律使用原始像素。 */
+const viewCache = new Map();
+function viewImage(id, src, slot, view) {
+  if (!src) return null;
+  const key = viewKey(view);
+  if (!key) return src;
+  const ck = `${id}|${slot}`;
+  const hit = viewCache.get(ck);
+  if (hit && hit.key === key) return hit.img;
+  const c = hit ? hit.img.canvas : document.createElement('canvas');
+  c.width = src.canvas.width;
+  c.height = src.canvas.height;
+  const cx = c.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(src.canvas, 0, 0);
+  const d = cx.getImageData(0, 0, c.width, c.height);
+  applyView(d.data, view);
+  cx.putImageData(d, 0, 0);
+  const img = { canvas: c, width: src.width, height: src.height };
+  viewCache.set(ck, { key, img });
+  return img;
+}
+/** 輸出用的參數：依設定決定是否套用顯示濾鏡、是否畫出頭皮標色，並在圖上註明 */
+function exportArgs(s) {
+  const filtered = s.view.export && !isIdentityView(s.view);
+  const hairDraw = hair ? hair.drawInfo(s, { forExport: true }) : null;
+  const notes = [];
+  if (filtered) notes.push(describeView(s.view));
+  if (hairDraw) notes.push('洋紅色＝判定為可見頭皮（待驗證的影像指標，非毛髮密度）');
+  return {
+    state: s,
+    getImage: filtered ? (id) => viewImage(id, getImage(id), 'f', s.view) : getImage,
+    logo: getImage(s.logo.imageId),
+    extra: { hairDraw, note: notes.join('｜') || null },
+  };
+}
+
 /* ---------------- 狀態 ---------------- */
 const store = createStore(createInitialState(), { transientKeys: TRANSIENT_KEYS });
 const exportOpts = { format: 'jpeg', longEdge: 1920 };
@@ -80,6 +119,7 @@ let layout = null;
 let activeGuideId = null;
 let renderQueued = false;
 let autoAlign = null; // AI 自動對齊面板（下方建立）
+let hair = null; // 頭髮覆蓋比較面板（下方建立）
 let comparing = null; // 按住比較時的暫時畫面 { view, showing }
 
 function sizeCanvas() {
@@ -108,7 +148,8 @@ function render() {
   sizeCanvas();
   const ctx = canvas.getContext('2d');
   const s = comparing ? comparing.view : store.state;
-  layout = renderComposition(ctx, canvas.width, canvas.height, s, getPreviewImage, {
+  layout = renderComposition(ctx, canvas.width, canvas.height, s, (id) => viewImage(id, getPreviewImage(id), 'p', s.view), {
+    hairDraw: hair && !comparing ? hair.drawInfo(s) : null,
     preview: true,
     hair: canvas.width / parseFloat(canvas.style.width || canvas.width),
     darkUI: isDarkUI(),
@@ -203,6 +244,12 @@ attachInteraction(canvas, {
   setActive,
   onEmptyCellTap: (key) => pickFile(key),
   getWheelMode: () => prefs.wheel,
+  tool: {
+    down: (...a) => !!hair && hair.tool.down(...a),
+    move: (...a) => hair.tool.move(...a),
+    up: () => hair.tool.up(),
+    cursor: (...a) => (hair ? hair.tool.cursor(...a) : null),
+  },
   setActiveGuide: (id) => {
     activeGuideId = id;
     requestRender();
@@ -483,13 +530,7 @@ async function doExport() {
   }
   toast('產生圖片中…', { ms: 10000 });
   try {
-    const res = await exportComposition({
-      state: s,
-      getImage,
-      logo: getImage(s.logo.imageId),
-      format: exportOpts.format,
-      longEdge: exportOpts.longEdge,
-    });
+    const res = await exportComposition({ ...exportArgs(s), format: exportOpts.format, longEdge: exportOpts.longEdge });
     if (lastExport) URL.revokeObjectURL(lastExport.url);
     lastExport = { ...res, url: URL.createObjectURL(res.blob) };
     $('#export-img').src = lastExport.url;
@@ -532,6 +573,31 @@ autoAlign = attachAutoAlign({
   getLayout: () => computeLayout(canvas.width, canvas.height, store.state),
   requestRender,
   toast,
+});
+
+/* ---------------- 頭髮覆蓋比較 ---------------- */
+const hairTabActive = () => panelEl.dataset.tab === 'hair' && !panelEl.classList.contains('collapsed');
+hair = attachHair({
+  store,
+  getImage,
+  getLayout: () => computeLayout(canvas.width, canvas.height, store.state),
+  isActive: hairTabActive,
+  requestRender,
+  toast,
+  setMode: (mode) => store.set(setPath(store.state, 'mode', mode)),
+  download: downloadBlob,
+});
+$('#view-reset').addEventListener('click', () => store.set({ ...store.state, view: { ...store.state.view, gray: false, brightness: 0, contrast: 0 } }));
+$('#btn-demo-hair').addEventListener('click', () => {
+  const b = registerImage(createHairDemoImage('before'));
+  const a = registerImage(createHairDemoImage('after'));
+  let s = setImage(setImage(store.state, 'before', b), 'after', a);
+  s = setPath(s, 'text.procedure', '示範：生髮療程（頭頂）');
+  s = setPath(s, 'text.followUp', '療程後六個月');
+  s = setPath(setPath(s, 'mode', 'side'), 'hair.showRoi', true);
+  store.set(s);
+  showTab('hair');
+  toast('已載入頭頂示範圖（非真實患者）。先用「兩點對齊」點選兩個藍色標記，再鎖定區域分析。', { ms: 6000 });
 });
 
 /* ---------------- 偏好設定：滾輪行為 ---------------- */
@@ -583,8 +649,9 @@ const shortcutActions = {
     showTab('export');
     doExport();
   },
-  undo: () => store.undo(),
-  redo: () => store.redo(),
+  // 在「頭髮」分頁修正標色時，復原／重做作用於筆畫
+  undo: () => (hairTabActive() && hair.canUndo() ? hair.undo() : store.undo()),
+  redo: () => (hairTabActive() && hair.canRedo() ? hair.redo() : store.redo()),
   compareStart,
   compareEnd,
   setMode: (mode) => $(`#mode-switch [data-mode="${mode}"]`).click(),
@@ -729,7 +796,7 @@ async function copyImage() {
     const reuse = lastExport && lastExport.mime === 'image/png' && exportDialog.open;
     const blob = reuse
       ? lastExport.blob
-      : exportComposition({ state: s, getImage, logo: getImage(s.logo.imageId), format: 'png', longEdge: exportOpts.longEdge }).then((r) => r.blob);
+      : exportComposition({ ...exportArgs(s), format: 'png', longEdge: exportOpts.longEdge }).then((r) => r.blob);
     await copyImageToClipboard(blob);
     toast('已複製圖片，可直接貼到簡報、LINE 或文件（Ctrl/⌘+V）');
     return true;
@@ -768,6 +835,8 @@ window.__APS__ = {
   prefs,
   isComparing: () => !!comparing,
   autoAlign: () => autoAlign,
+  hair: () => hair,
+  showTab,
   saveProject,
   openProject,
   copyImage,

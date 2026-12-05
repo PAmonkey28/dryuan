@@ -58,6 +58,18 @@ export function applyMatrix(m, x, y) {
   return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f };
 }
 
+/** 矩陣合成：先套用 n，再套用 m（結果 = m ∘ n） */
+export function multiplyMatrix(m, n) {
+  return {
+    a: m.a * n.a + m.c * n.b,
+    b: m.b * n.a + m.d * n.b,
+    c: m.a * n.c + m.c * n.d,
+    d: m.b * n.c + m.d * n.d,
+    e: m.a * n.e + m.c * n.f + m.e,
+    f: m.b * n.e + m.d * n.f + m.f,
+  };
+}
+
 export function invertMatrix(m) {
   const det = m.a * m.d - m.b * m.c;
   if (Math.abs(det) < 1e-12) throw new Error('矩陣不可逆');

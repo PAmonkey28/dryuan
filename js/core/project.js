@@ -75,6 +75,22 @@ export function sanitizeState(raw) {
     bg: typeof r.style?.bg === 'string' && /^#[0-9a-f]{6}$/i.test(r.style.bg) ? r.style.bg : d.style.bg,
     gap: num(r.style?.gap, d.style.gap, 0, 0.08),
   };
+  const v = r.view || {};
+  s.view = {
+    gray: bool(v.gray, false),
+    brightness: Math.round(num(v.brightness, 0, -100, 100)),
+    contrast: Math.round(num(v.contrast, 0, -100, 100)),
+    export: bool(v.export, false),
+  };
+  const hr = (r.hair && r.hair.roi) || {};
+  const rw = num(hr.w, d.hair.roi.w, 0.05, 1);
+  const rh = num(hr.h, d.hair.roi.h, 0.05, 1);
+  s.hair = {
+    roi: { x: num(hr.x, d.hair.roi.x, 0, 1 - rw), y: num(hr.y, d.hair.roi.y, 0, 1 - rh), w: rw, h: rh, shape: oneOf(hr.shape, ['ellipse', 'rect'], 'ellipse') },
+    showRoi: bool(r.hair?.showRoi, false),
+    showMask: bool(r.hair?.showMask, true),
+    exportMask: bool(r.hair?.exportMask, false),
+  };
   s.logo = {
     imageId: null,
     position: oneOf(r.logo?.position, ['tl', 'tr', 'bl', 'br'], d.logo.position),

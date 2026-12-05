@@ -20,6 +20,7 @@ const FORMATTERS = {
   percent1: (v) => `${(v * 100).toFixed(1)}%`,
   zoom: (v) => `${Math.round(v * 100)}%`,
   deg: (v) => `${(+v).toFixed(1)}°`,
+  signed: (v) => `${v > 0 ? '+' : ''}${v}`,
 };
 
 function readValue(el) {

@@ -40,6 +40,7 @@
       <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 12 4 4-4 4"/><path d="M21 16H7"/></symbol>
       <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+      <symbol id="i-hair" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="9"/><path d="M12 12c0-3 2-4 3-3M12 12c-3 0-4 2-3 3M12 12c2 2 1 4 0 5M12 12c-1-2-3-2-4-1"/></symbol>
       <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6 14h.01M18 14h.01M8.5 14.5h7"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     </defs>
@@ -101,6 +102,7 @@
         <button role="tab" data-tab="guides"><svg><use href="#i-grid"/></svg><span>輔助線</span></button>
         <button role="tab" data-tab="layout"><svg><use href="#i-layout"/></svg><span>版型</span></button>
         <button role="tab" data-tab="text"><svg><use href="#i-text"/></svg><span>文字</span></button>
+        <button role="tab" data-tab="hair"><svg><use href="#i-hair"/></svg><span>頭髮</span></button>
         <button role="tab" data-tab="export"><svg><use href="#i-export"/></svg><span>輸出</span></button>
       </nav>
 
@@ -141,6 +143,7 @@
           <div class="btn-row">
             <button class="btn" id="btn-swap"><svg><use href="#i-swap"/></svg>交換術前／術後</button>
             <button class="btn" id="btn-demo">載入示範圖片</button>
+            <button class="btn" id="btn-demo-hair">頭頂示範圖</button>
           </div>
           <p class="note">支援 JPEG、PNG、WebP、HEIC（iPhone）。照片只在此裝置的瀏覽器中處理，不會上傳、不會自動儲存；關閉頁面後即清除。</p>
           <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden>
@@ -328,6 +331,91 @@
             <div class="field-head"><label for="logo-size">Logo 大小</label><output data-out="logo.size" data-format="percent"></output></div>
             <input type="range" id="logo-size" min="0.05" max="0.45" step="0.01" data-path="logo.size" data-type="number">
             <p class="note">建議使用透明背景的 PNG。</p>
+          </div>
+        </section>
+
+        <!-- 頭髮覆蓋比較 -->
+        <section class="panel-section" data-section="hair">
+          <h2>頭髮覆蓋比較</h2>
+          <p class="note">用於頭頂、髮際線、分線的一般距離照片。比較的是<strong>頭皮被頭髮遮蓋的程度</strong>，不是毛髮數量或密度；結果為待驗證的輔助指標。</p>
+
+          <div class="step-box">
+            <div class="step-title"><span class="step-num">1</span>對齊（兩點）</div>
+            <p class="note" id="hair-pick-status"></p>
+            <div class="btn-row">
+              <button class="btn" id="hair-pick">開始標記兩點</button>
+              <button class="btn ghost" id="hair-pick-clear">清除標記</button>
+            </div>
+            <p class="note">療程前照片不動，療程後照片會旋轉、縮放、移動到相同位置。視角明顯不同的照片無法靠對齊補救。</p>
+          </div>
+
+          <div class="step-box">
+            <div class="step-title"><span class="step-num">2</span>顯示（兩張共用，不影響計算）</div>
+            <label class="switch-row"><span>灰階</span><input type="checkbox" class="switch" data-path="view.gray" data-type="bool"></label>
+            <div class="field">
+              <div class="field-head"><label for="view-brightness">亮度</label><output data-out="view.brightness" data-format="signed"></output></div>
+              <input type="range" id="view-brightness" min="-100" max="100" step="1" data-path="view.brightness" data-type="number">
+            </div>
+            <div class="field">
+              <div class="field-head"><label for="view-contrast">對比</label><output data-out="view.contrast" data-format="signed"></output></div>
+              <input type="range" id="view-contrast" min="-100" max="100" step="1" data-path="view.contrast" data-type="number">
+            </div>
+            <div class="btn-row">
+              <button class="btn" id="view-reset">切回原圖</button>
+            </div>
+            <label class="check"><input type="checkbox" data-path="view.export" data-type="bool"> 輸出圖片時套用（圖上會註明顯示調整）</label>
+            <p class="note">兩張照片永遠使用同一組設定。不提供自動對比或亮度配對，以免抹掉真實差異或製造假的差異。</p>
+          </div>
+
+          <div class="step-box">
+            <div class="step-title"><span class="step-num">3</span>比較區域</div>
+            <div id="hair-roi-fields">
+              <label class="switch-row"><span>顯示並調整區域</span><input type="checkbox" class="switch" data-path="hair.showRoi" data-type="bool"></label>
+              <div class="segmented full" data-choice="hair.roi.shape">
+                <button data-value="ellipse">橢圓</button>
+                <button data-value="rect">矩形</button>
+              </div>
+              <p class="note">在照片上拖曳黃色框移動，拖曳四個角落調整大小。兩張照片使用相同的相對位置，所以請先完成對齊。</p>
+            </div>
+            <button class="btn primary block" id="hair-lock">鎖定區域並分析</button>
+          </div>
+
+          <div class="step-box" id="hair-session" hidden>
+            <div class="step-title"><span class="step-num">4</span>頭皮標色與人工修正</div>
+            <p class="note warn-text" id="hair-stale" hidden>照片的對齊在鎖定後已變更。分析仍依鎖定當時的對齊；若要更新，請解除鎖定後重新分析。</p>
+            <div class="field">
+              <div class="field-head"><label for="hair-threshold">亮度門檻（兩張共用）</label><output id="hair-threshold-out"></output></div>
+              <input type="range" id="hair-threshold" min="1" max="254" step="1">
+              <div class="btn-row"><button class="btn small" id="hair-suggest">使用建議值</button></div>
+            </div>
+            <label class="switch-row"><span>顯示標色（洋紅＝可見頭皮）</span><input type="checkbox" class="switch" data-path="hair.showMask" data-type="bool"></label>
+            <div class="field">
+              <span class="field-label">修正工具（直接在照片上塗抹）</span>
+              <div class="segmented full wrap" id="hair-tools">
+                <button data-tool="move">移動</button>
+                <button data-tool="scalp">頭皮</button>
+                <button data-tool="hair">頭髮</button>
+                <button data-tool="exclude">排除</button>
+                <button data-tool="erase">橡皮擦</button>
+              </div>
+              <div class="field-head"><label for="hair-brush">筆刷大小</label></div>
+              <input type="range" id="hair-brush" min="2" max="48" step="1" value="10">
+              <div class="btn-row">
+                <button class="btn small" id="hair-undo">復原筆畫</button>
+                <button class="btn small" id="hair-redo">重做筆畫</button>
+              </div>
+              <p class="note">「頭皮／頭髮」只修正塗抹的那張照片；「排除」（反光、耳朵、額頭等）同時套用到兩張，不計入比例。</p>
+            </div>
+            <div class="field">
+              <span class="field-label">拍攝條件確認（兩張照片是否一致）</span>
+              <div id="hair-conditions" class="cond-list"></div>
+            </div>
+            <div class="ai-report" id="hair-result" aria-live="polite" hidden></div>
+            <div class="btn-row">
+              <button class="btn" id="hair-record">下載分析紀錄</button>
+              <button class="btn ghost" id="hair-unlock">解除鎖定</button>
+            </div>
+            <label class="check"><input type="checkbox" data-path="hair.exportMask" data-type="bool"> 輸出圖片包含標色與比例（圖上會註明為待驗證指標）</label>
           </div>
         </section>
 

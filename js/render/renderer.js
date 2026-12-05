@@ -5,7 +5,7 @@
  *   所有位置、字體、線條都以畫布尺寸的比例計算，
  *   因此輸出結果與預覽畫面的裁切、縮放、旋轉及排列一致。
  */
-import { cropRect, photoMatrix } from '../core/geometry.js';
+import { applyMatrix, cropRect, multiplyMatrix, photoMatrix } from '../core/geometry.js';
 import { computeLayout, sliderX } from '../core/layout.js';
 
 export const FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Helvetica Neue", sans-serif';
@@ -226,6 +226,137 @@ function drawDivider(ctx, L, x, hair) {
   ctx.restore();
 }
 
+export const ROI_COLOR = '#ffd60a';
+export const SCALP_TINT = [255, 0, 170]; // 被判定為「可見頭皮」的標色（洋紅）
+const POINT_COLORS = { before: '#ff9f0a', after: '#30d158' };
+
+/** 比較區域在某個格子中的像素矩形 */
+export function roiRect(cell, roi) {
+  return { x: cell.x + roi.x * cell.w, y: cell.y + roi.y * cell.h, w: roi.w * cell.w, h: roi.h * cell.h };
+}
+
+function shapePath(ctx, x, y, w, h, shape) {
+  ctx.beginPath();
+  if (shape === 'ellipse') ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+  else ctx.rect(x, y, w, h);
+}
+
+/**
+ * 頭髮覆蓋分析的繪製：
+ *  - 尚未鎖定：畫出可調整的比較區域（只在預覽）
+ *  - 已鎖定：畫出頭皮標色圖層與區域外框。圖層以「影像座標」定位，照片移動或切換模式時仍貼在照片上。
+ *    輸出圖片時，只有使用者開啟「輸出包含標色」才會畫。
+ */
+function drawHair(ctx, state, L, getImage, hd, hair, preview) {
+  const keys = L.shared ? [state.active] : ['before', 'after'];
+  const ses = hd.session;
+  if (ses && state.hair.showMask && (preview || state.hair.exportMask)) {
+    for (const key of keys) {
+      const img = getImage(state.photos[key].imageId);
+      if (!img || !ses.overlay[key]) continue;
+      const c = L.cells[key];
+      const M = multiplyMatrix(photoMatrix(c, img, state.photos[key], state.fit), ses.affine[key]);
+      const unit = Math.sqrt(Math.abs(M.a * M.d - M.b * M.c)) || 1; // 1 個分析像素在畫布上的大小
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(c.x, c.y, c.w, c.h);
+      ctx.clip();
+      ctx.transform(M.a, M.b, M.c, M.d, M.e, M.f);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(ses.overlay[key], 0, 0);
+      shapePath(ctx, 0, 0, ses.w, ses.h, ses.shape);
+      ctx.lineWidth = (2 * hair) / unit;
+      ctx.strokeStyle = ROI_COLOR;
+      ctx.stroke();
+      ctx.restore();
+      if (ses.labels && ses.labels[key]) {
+        const top = applyMatrix(M, ses.w / 2, 0);
+        const fs = Math.max(11 * hair, L.unit * 0.026);
+        ctx.save();
+        ctx.font = `600 ${fs}px ${FONT_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        const y = Math.max(c.y + fs * 1.4, top.y - fs * 0.4);
+        const w = ctx.measureText(ses.labels[key]).width + fs;
+        ctx.fillStyle = 'rgba(0,0,0,0.62)';
+        roundRect(ctx, top.x - w / 2, y - fs * 1.25, w, fs * 1.5, fs * 0.3);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.fillText(ses.labels[key], top.x, y);
+        ctx.restore();
+      }
+    }
+  } else if (!ses && preview && hd.showRoi) {
+    for (const key of keys) {
+      const r = roiRect(L.cells[key], state.hair.roi);
+      ctx.save();
+      shapePath(ctx, r.x, r.y, r.w, r.h, state.hair.roi.shape);
+      ctx.lineWidth = 3 * hair;
+      ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+      ctx.stroke();
+      ctx.lineWidth = 1.5 * hair;
+      ctx.setLineDash([6 * hair, 4 * hair]);
+      ctx.strokeStyle = ROI_COLOR;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = ROI_COLOR;
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+      ctx.lineWidth = hair;
+      const hs = 5 * hair;
+      for (const [hx, hy] of [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]]) {
+        ctx.fillRect(hx - hs, hy - hs, hs * 2, hs * 2);
+        ctx.strokeRect(hx - hs, hy - hs, hs * 2, hs * 2);
+      }
+      ctx.restore();
+    }
+  }
+  // 兩點對齊的標記（只在預覽）
+  if (preview && hd.points) {
+    for (const key of ['before', 'after']) {
+      const img = getImage(state.photos[key].imageId);
+      const pts = hd.points[key];
+      if (!img || !pts || !pts.length || (L.shared && key !== state.active)) continue;
+      const m = photoMatrix(L.cells[key], img, state.photos[key], state.fit);
+      pts.forEach((p, i) => {
+        const s = applyMatrix(m, p.x - img.width / 2, p.y - img.height / 2);
+        const r = 9 * hair;
+        ctx.save();
+        ctx.fillStyle = POINT_COLORS[key];
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2 * hair;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#000';
+        ctx.font = `700 ${r * 1.3}px ${FONT_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(i + 1), s.x, s.y + r * 0.08);
+        ctx.restore();
+      });
+    }
+  }
+}
+
+/** 輸出圖片上的說明文字（例如套用了顯示濾鏡、標色為待驗證指標），讓看圖的人知道影像經過處理 */
+function drawNote(ctx, text, W, H, L) {
+  const fs = L.unit * 0.02;
+  ctx.save();
+  ctx.font = `400 ${fs}px ${FONT_STACK}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  const w = Math.min(W * 0.96, ctx.measureText(text).width + fs);
+  const x = L.gap + fs * 0.4;
+  const y = (L.caption ? L.caption.y : H - L.gap) - fs * 0.4;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  roundRect(ctx, x, y - fs * 1.5, w, fs * 1.5, fs * 0.3);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.fillText(text, x + fs * 0.5, y - fs * 0.22, W * 0.96 - fs);
+  ctx.restore();
+}
+
 /** AI 偵測點（只在預覽顯示，不會輸出）：瞳孔、瞳孔連線、鼻尖 */
 const MARKER_COLORS = { before: '#ff9f0a', after: '#30d158' };
 function drawMarkers(ctx, state, L, getImage, markers, hair) {
@@ -317,6 +448,8 @@ export function renderComposition(ctx, W, H, state, getImage, opts = {}) {
 
   if (preview || state.guides.export) drawGuides(ctx, state, L, W, H, hair, opts.activeGuideId);
   if (preview && opts.markers) drawMarkers(ctx, state, L, getImage, opts.markers, hair);
+  if (opts.hairDraw) drawHair(ctx, state, L, getImage, opts.hairDraw, hair, preview);
+  if (!preview && opts.note) drawNote(ctx, opts.note, W, H, L);
 
   // 預覽時，用細框標示目前調整中的照片
   if (preview && !L.shared && opts.showActive) {
