@@ -7,7 +7,7 @@
  * 之後的門檻、修正、統計都只依這份取樣，因此結果可重現、可追溯。
  * 分析圖與原照片的對應關係（仿射矩陣）也一併保存，標色圖層因此能貼在照片上顯示。
  */
-import { computeTwoPointAlign } from '../core/autoAlign.js';
+import { alignPoints } from '../core/landmarkAlign.js';
 import { applyMatrix, cropRect, invertMatrix, multiplyMatrix, photoMatrix, pointInRect } from '../core/geometry.js';
 import {
   analyze, C_HAIR, C_NONE, C_SCALP, describeChange, LIMITS, luminanceFromRGBA, paintStroke, pts, rleEncode, SENS_DELTA,
@@ -32,7 +32,8 @@ const CONDITIONS = [
 export function attachHair({ store, getImage, getLayout, isActive, requestRender, toast, setMode, download }) {
   const $ = (id) => document.getElementById(id);
   const points = new Map(); // imageId → [{x,y}]（影像像素座標）
-  let picking = null; // 兩點對齊進行中：{ step: 0–3 }
+  let picking = null; // 標記點對齊進行中：{ step }
+  let lastPickNote = '';
   let session = null; // 鎖定後的分析資料
   let tool = 'move';
   let brush = 10;
@@ -43,17 +44,25 @@ export function attachHair({ store, getImage, getLayout, isActive, requestRender
   const matrix = (key, L = getLayout()) => photoMatrix(L.cells[key], img(key), store.state.photos[key], store.state.fit);
 
   /* ---------------- ① 兩點對齊 ---------------- */
-  const PICK_STEPS = [['before', 0], ['before', 1], ['after', 0], ['after', 1]];
+  let pickCount = 2; // 每張照片的標記點數量（2–4）
+  const pickSteps = () => [...Array(pickCount)].map((_, i) => ['before', i]).concat([...Array(pickCount)].map((_, i) => ['after', i]));
+  document.querySelectorAll('#hair-pick-count button').forEach((b) => b.addEventListener('click', () => {
+    pickCount = +b.dataset.count;
+    picking = null;
+    pickStatus();
+    requestRender();
+  }));
   function pickStatus() {
     const el = $('hair-pick-status');
     if (!picking) {
       const n = HAIR_KEYS.map((k) => (points.get(store.state.photos[k].imageId) || []).length);
-      el.textContent = n[0] === 2 && n[1] === 2 ? '已標記兩張照片的標記點。' : '在兩張照片上各點選兩個相同的固定標記（例如髮旋中心、痣、疤痕、髮際線轉角）。';
-      $('hair-pick').textContent = '開始標記兩點';
+      document.querySelectorAll('#hair-pick-count button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.count === pickCount)));
+      el.textContent = n[0] >= 2 && n[0] === n[1] ? `已標記兩張照片各 ${n[0]} 個標記點。${lastPickNote}` : `在兩張照片上依相同順序各點選 ${pickCount} 個固定標記（例如髮旋中心、痣、疤痕、髮際線轉角、肚臍）。`;
+      $('hair-pick').textContent = '開始標記';
       return;
     }
-    const [key, i] = PICK_STEPS[picking.step];
-    el.textContent = `請在「${HAIR_LABEL[key]}」照片上點選標記 ${i + 1}（${picking.step + 1}／4）`;
+    const [key, i] = pickSteps()[picking.step];
+    el.textContent = `請在「${HAIR_LABEL[key]}」照片上點選標記 ${i + 1}（${picking.step + 1}／${pickCount * 2}）`;
     $('hair-pick').textContent = '取消標記';
   }
   function startPicking() {
@@ -69,12 +78,13 @@ export function attachHair({ store, getImage, getLayout, isActive, requestRender
     }
     if (getLayout().shared) setMode('side');
     for (const k of HAIR_KEYS) points.delete(store.state.photos[k].imageId);
+    lastPickNote = '';
     picking = { step: 0 };
     pickStatus();
     requestRender();
   }
   function addPoint(p) {
-    const [key, i] = PICK_STEPS[picking.step];
+    const [key, i] = pickSteps()[picking.step];
     const L = getLayout();
     if (!pointInRect(p.x, p.y, L.cells[key])) {
       toast(`請點在「${HAIR_LABEL[key]}」照片上`);
@@ -87,7 +97,7 @@ export function attachHair({ store, getImage, getLayout, isActive, requestRender
     list[i] = { x: q.x + im.width / 2, y: q.y + im.height / 2 };
     points.set(id, list);
     picking.step += 1;
-    if (picking.step >= PICK_STEPS.length) {
+    if (picking.step >= pickCount * 2) {
       picking = null;
       applyTwoPoint();
     }
@@ -97,15 +107,24 @@ export function attachHair({ store, getImage, getLayout, isActive, requestRender
   function applyTwoPoint() {
     const s = store.state;
     try {
-      const r = computeTwoPointAlign({
-        state: s,
-        layout: getLayout(),
-        images: { before: img('before'), after: img('after') },
-        points: { before: points.get(s.photos.before.imageId), after: points.get(s.photos.after.imageId) },
-      });
+      const before = points.get(s.photos.before.imageId) || [];
+      const after = points.get(s.photos.after.imageId) || [];
+      if (before.length < 2 || before.length !== after.length) throw new Error('兩張照片需要相同數量（至少 2 個）的標記點');
+      const im = img('before');
+      const far = Math.max(...before.map((p) => Math.hypot(p.x - before[0].x, p.y - before[0].y)));
+      if (far < Math.max(im.width, im.height) * 0.02) throw new Error('標記點距離太近，請選擇相距較遠的標記');
+      const L = getLayout();
+      const r = alignPoints({ state: s, layout: L, images: { before: im, after: img('after') }, before, after });
       store.set({ ...s, photos: { ...s.photos, after: { ...s.photos.after, ...r.after } } });
-      toast(`已依兩點對齊：療程後照片旋轉 ${r.report.rotationAfter.toFixed(1)}°、縮放 ${(r.report.zoomAfter * 100).toFixed(0)}%。按「復原」可回到對齊前。`, { ms: 5000 });
-      return r;
+      // 各點偏差：以標記點分布範圍的百分比表示（2 點時必為 0）
+      const span = Math.max(...r.targets.map((p) => Math.hypot(p.x - r.targets[0].x, p.y - r.targets[0].y))) || 1;
+      const pct = r.residuals.map((d) => (d / span) * 100);
+      const worst = pct.indexOf(Math.max(...pct));
+      lastPickNote = before.length > 2
+        ? ` 各點偏差：${pct.map((v, i) => `${i + 1} 號 ${v.toFixed(1)}%`).join('、')}。${pct[worst] > 4 ? `${worst + 1} 號標記偏差較大，可能點錯位置，或兩張照片的視角不同。` : ''}`
+        : '';
+      toast(`已依 ${before.length} 個標記點對齊：療程後照片旋轉 ${r.after.rotation.toFixed(1)}°、縮放 ${(r.after.zoom * 100).toFixed(0)}%。按「復原」可回到對齊前。`, { ms: 5000 });
+      return { ...r, report: { rotationAfter: r.after.rotation, zoomAfter: r.after.zoom, residualPercent: pct } };
     } catch (err) {
       toast(err.message, { error: true });
       return null;

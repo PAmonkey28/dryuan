@@ -395,6 +395,16 @@ function drawMarkers(ctx, state, L, getImage, markers, hair) {
     ctx.beginPath();
     ctx.arc(n.x, n.y, 3.5 * hair, 0, Math.PI * 2);
     ctx.fill();
+    // 這次對齊實際使用的特徵點
+    for (const p of f.dots || []) {
+      const q = map(p);
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, 2.4 * hair, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 0.8 * hair;
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }

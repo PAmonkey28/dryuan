@@ -7,6 +7,8 @@
  * 只在使用者按下「自動對齊」時才載入（約 8 MB），不影響一般啟動速度。
  */
 
+import { ALL_IDS } from '../core/landmarkAlign.js';
+
 const BASE = new URL('../vendor/mediapipe/', import.meta.url).href;
 
 // MediaPipe 478 點臉部模型的特徵點編號
@@ -129,5 +131,7 @@ export async function detectFace(canvas, full = canvas, onStatus) {
   const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
   const [pupilL, pupilR] = d(a, outerR) <= d(b, outerR) ? [a, b] : [b, a];
   const matrix = res.facialTransformationMatrixes?.[best]?.data;
-  return { pupilL, pupilR, nose: px(LM.noseTip), pose: poseFromMatrix(matrix), faces: faces.length };
+  // 依部位對齊用的特徵點（編號 → 影像像素座標）
+  const points = Object.fromEntries(ALL_IDS.map((id) => [id, px(id)]));
+  return { pupilL, pupilR, nose: px(LM.noseTip), points, pose: poseFromMatrix(matrix), faces: faces.length };
 }

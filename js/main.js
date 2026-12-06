@@ -600,6 +600,8 @@ $('#btn-demo-hair').addEventListener('click', () => {
   toast('已載入頭頂示範圖（非真實患者）。先用「兩點對齊」點選兩個藍色標記，再鎖定區域分析。', { ms: 6000 });
 });
 
+$('#btn-go-manual').addEventListener('click', () => showTab('hair'));
+
 /* ---------------- 偏好設定：滾輪行為 ---------------- */
 $$('[data-pref]').forEach((g) => {
   $$('button', g).forEach((b) => b.addEventListener('click', () => {

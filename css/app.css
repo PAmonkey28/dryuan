@@ -384,6 +384,19 @@ kbd {
 .panel-tabs button { min-width: 0; }
 
 /* ---------- AI 自動對齊 ---------- */
+.chip-row.compact3 { grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); margin: 4px 0 6px; }
+.chip-row.compact3 button { min-height: 38px; font-weight: 500; font-size: 13px; }
+.group-grid { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 4px; }
+.group-grid .check { min-height: 34px; margin: 0; }
+.res-title { font-weight: 600; margin-top: 8px; }
+.res-table { display: grid; gap: 3px; margin: 4px 0; }
+.res-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 3.2em; align-items: center; gap: 6px; font-size: 12.5px; }
+.res-row.unused { color: var(--text-2); }
+.res-bar { height: 7px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.res-bar i { display: block; height: 100%; background: #34c759; }
+.res-bar i.high { background: #ff9f0a; }
+.res-row.unused .res-bar i { opacity: 0.45; }
+.res-num { text-align: right; font-variant-numeric: tabular-nums; }
 .project-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px 4px; margin: 8px 0 4px; background: var(--surface-2); }
 .project-box .btn-row { margin: 8px 0 4px; }
 .project-box .btn { flex: 1; }
