@@ -113,7 +113,7 @@ test('偵測點只在預覽顯示（可關閉），不出現在輸出圖片', as
     let changed = 0;
     for (let i = 0; i < on.length; i += 4) if (Math.abs(on[i] - off[i]) + Math.abs(on[i + 1] - off[i + 1]) > 60) changed++;
     // 輸出圖片中不應有偵測點顏色（#ff9f0a 橘、#30d158 綠）
-    const out = renderToCanvas(store.state, getImage, null, 1080, 1350).getContext('2d').getImageData(0, 0, 1080, 1350).data;
+    const out = renderToCanvas(store.state, getImage, null, 1080, 720).getContext('2d').getImageData(0, 0, 1080, 720).data;
     let markerPx = 0;
     for (let i = 0; i < out.length; i += 4) {
       const [r, g, b] = [out[i], out[i + 1], out[i + 2]];

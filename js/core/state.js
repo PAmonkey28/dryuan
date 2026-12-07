@@ -21,7 +21,7 @@ export function createInitialState() {
   return {
     version: 1,
     mode: 'side', // side | stack | slider | overlay
-    aspect: '4:5',
+    aspect: '3:2',
     fit: 'contain', // contain = 完整顯示；cover = 填滿格子
     photos: { before: createPhoto(), after: createPhoto() },
     active: 'before', // 目前調整的照片（介面狀態，不列入復原紀錄）
@@ -43,7 +43,7 @@ export function createInitialState() {
     // 分析檢視：兩張照片共用的顯示濾鏡（不影響數值分析）
     view: { gray: false, brightness: 0, contrast: 0, export: false },
     // 頭髮覆蓋分析：比較區域以「格子的相對位置」記錄（兩張照片對齊後即為同一解剖區域）
-    hair: { roi: { x: 0.3, y: 0.39, w: 0.4, h: 0.22, shape: 'ellipse' }, showRoi: false, showMask: true, exportMask: false },
+    hair: { roi: { x: 0.3, y: 0.35, w: 0.4, h: 0.3, shape: 'ellipse' }, showRoi: false, showMask: true, exportMask: false },
   };
 }
 

@@ -211,7 +211,7 @@ test('複製圖片：剪貼簿中為 PNG，尺寸與輸出設定相同；Ctrl+C�
     const bmp = await createImageBitmap(blob);
     return [blob.type, bmp.width, bmp.height];
   });
-  assert.deepEqual(await read(), ['image/png', 1536, 1920]);
+  assert.deepEqual(await read(), ['image/png', 1920, 1280]);
   // 改成 1080、16:9 後用 Ctrl+C
   await page.click('[data-local-choice="longEdge"] button[data-value="1080"]');
   await page.evaluate(async () => {

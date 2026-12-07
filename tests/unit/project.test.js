@@ -49,7 +49,7 @@ test('惡意或損壞的設定值會被修正為安全範圍', () => {
     __proto__: { polluted: true },
   });
   assert.equal(s.mode, 'side');
-  assert.equal(s.aspect, '4:5');
+  assert.equal(s.aspect, '3:2');
   assert.equal(s.fit, 'contain');
   assert.equal(s.sync, false);
   assert.equal(s.photos.before.zoom, 1);

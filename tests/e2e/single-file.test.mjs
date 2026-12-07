@@ -22,7 +22,7 @@ test('打包成單一 HTML 後可載入示範圖片並輸出', async () => {
     const r = await window.__APS__.doExport();
     return [r.width, r.height];
   });
-  assert.deepEqual(size, [1536, 1920]);
+  assert.deepEqual(size, [1920, 1280]);
   // AI 自動對齊在單檔版本中也可使用（MediaPipe 全部內嵌）
   const report = await page.evaluate(async () => {
     const r = await window.__APS__.autoAlign().run();

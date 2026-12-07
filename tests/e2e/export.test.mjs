@@ -114,11 +114,11 @@ test('輸出對話框：顯示預覽圖、尺寸資訊與下載', async () => {
   await page.click('#btn-export');
   await page.waitForSelector('#export-dialog[open]');
   const info = await page.textContent('#export-info');
-  assert.match(info, /864 × 1080 px · PNG/);
+  assert.match(info, /1080 × 720 px · PNG/);
   const natural = await page.$eval('#export-img', (img) => new Promise((r) => (img.complete ? r([img.naturalWidth, img.naturalHeight]) : img.onload = () => r([img.naturalWidth, img.naturalHeight]))));
-  assert.deepEqual(natural, [864, 1080]);
+  assert.deepEqual(natural, [1080, 720]);
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-download')]);
-  assert.match(download.suggestedFilename(), /^APS_side_4x5_\d{8}-\d{6}\.png$/);
+  assert.match(download.suggestedFilename(), /^APS_side_3x2_\d{8}-\d{6}\.png$/);
   await context.close();
 });
 
