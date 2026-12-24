@@ -1,0 +1,31 @@
+# 雄性禿 3D 頭部模型的自動測試；只在 head3d/ 有變更時執行
+name: head3d
+on:
+  pull_request:
+    paths: ['head3d/**', '.github/workflows/head3d.yml']
+  push:
+    branches: [main]
+    paths: ['head3d/**', '.github/workflows/head3d.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: head3d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:single
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: head3d-single-file
+          path: head3d/dist/head3d.html

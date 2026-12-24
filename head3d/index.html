@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- 隱私保護：connect-src 'none' 禁止任何網路連線，照片無法被上傳 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>雄性禿 3D 頭部模型</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3c-7 0-11 5-11 12 0 8 5 14 11 14s11-6 11-14C27 8 23 3 16 3z' fill='%23176b7d'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>雄性禿 3D 頭部模型</h1>
+    <p class="notice">粗略示意，不是診斷或精準測量</p>
+    <button id="save-image" type="button">儲存畫面</button>
+  </header>
+
+  <main class="stage" id="stage">
+    <section class="pane" id="align-pane" aria-label="照片對位" hidden>
+      <div class="pane-bar">
+        <strong id="align-title"></strong>
+        <span id="align-hint"></span>
+        <button id="align-done" class="primary" type="button">完成對位</button>
+      </div>
+      <div class="canvas-box dark"><canvas id="align-canvas" tabindex="0" aria-label="拖曳標記對準照片；方向鍵微調，中括號鍵切換標記"></canvas></div>
+      <div class="pane-tools" role="toolbar" aria-label="對位工具">
+        <button type="button" data-nudge="smaller">縮小標記</button>
+        <button type="button" data-nudge="bigger">放大標記</button>
+        <button type="button" data-nudge="ccw">標記左轉</button>
+        <button type="button" data-nudge="cw">標記右轉</button>
+        <button type="button" data-photo="rotate">照片轉 90°</button>
+        <button type="button" data-photo="mirror">左右翻轉</button>
+        <button type="button" data-photo="reset">重設標記</button>
+        <button type="button" data-photo="replace">更換照片</button>
+        <button type="button" data-photo="remove" class="danger">移除</button>
+      </div>
+    </section>
+
+    <section class="pane" id="head-pane" aria-label="3D 頭部模型">
+      <div class="canvas-box"><canvas id="head-canvas" role="img" aria-label="可轉動的 3D 頭部模型"></canvas></div>
+      <div class="floating top">
+        <div class="segmented" role="group" aria-label="顯示方式">
+          <button type="button" data-mode="photo">照片</button>
+          <button type="button" data-mode="sketch">示意頭髮</button>
+        </div>
+      </div>
+      <div class="floating bottom">
+        <div class="segmented" role="group" aria-label="觀看角度">
+          <button type="button" data-fly="front">正面</button>
+          <button type="button" data-fly="right">右側</button>
+          <button type="button" data-fly="left">左側</button>
+          <button type="button" data-fly="top">頭頂</button>
+          <button type="button" data-fly="back">後面</button>
+        </div>
+      </div>
+      <p id="busy" role="status">正在建立頭部模型…</p>
+    </section>
+  </main>
+
+  <aside class="panel">
+    <section aria-labelledby="h-photo">
+      <h2 id="h-photo">照片</h2>
+      <p class="note">照片只在這台裝置上處理，不會上傳。關閉頁面後就會清除。</p>
+      <div class="cards" id="cards"></div>
+      <button id="demo" type="button">用示範照片試試看</button>
+      <details>
+        <summary>頭型比例</summary>
+        <label class="check"><input type="checkbox" id="auto-shape" checked> 依照片標記自動估計</label>
+        <label class="range">頭寬 <input type="range" id="shape-width" min="85" max="120"><output></output></label>
+        <label class="range">頭長 <input type="range" id="shape-length" min="85" max="120"><output></output></label>
+        <label class="range">下顎寬 <input type="range" id="shape-jaw" min="80" max="120"><output></output></label>
+      </details>
+    </section>
+
+    <section aria-labelledby="h-loss">
+      <h2 id="h-loss">掉髮範圍</h2>
+      <p class="label" id="l-template">從相近的型態開始（Hamilton–Norwood 示意）</p>
+      <div class="chips" id="templates" role="group" aria-labelledby="l-template"></div>
+      <p class="label" id="l-tool">再用筆刷修改</p>
+      <div class="segmented wide" role="group" aria-labelledby="l-tool">
+        <button type="button" data-tool="rotate">轉動</button>
+        <button type="button" data-tool="paint">塗抹</button>
+        <button type="button" data-tool="erase">擦除</button>
+      </div>
+      <div id="brush-options" hidden>
+        <div class="chips" id="levels" role="group" aria-label="掉髮程度"></div>
+        <label class="range">筆刷大小 <input type="range" id="brush-size" min="5" max="40" value="16"><output></output></label>
+        <p class="note">塗抹時用雙指或滑鼠右鍵轉動模型。</p>
+      </div>
+      <div class="row">
+        <button id="undo" type="button">復原</button>
+        <button id="redo" type="button">重做</button>
+      </div>
+      <label class="range">原本髮際線 <input type="range" id="hairline" min="-15" max="15" value="0"><output></output></label>
+      <p class="share">標示範圍約占有髮區 <strong id="share">0%</strong><span class="note">依通用頭型估算，僅供示意</span></p>
+    </section>
+
+    <section aria-labelledby="h-view">
+      <h2 id="h-view">顯示</h2>
+      <label class="range">標示濃度 <input type="range" id="overlay" min="0" max="100" value="45"><output></output></label>
+      <div class="legend"><span>輕度稀疏</span><i></i><span>幾乎無髮</span></div>
+      <p class="note legend-line"><b></b>藍色虛線是假設的原本髮際線</p>
+      <label class="check"><input type="checkbox" id="balance" checked> 平衡各張照片的色調</label>
+    </section>
+  </aside>
+</div>
+<input type="file" id="file" accept="image/*,.heic,.heif" hidden>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
