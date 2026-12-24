@@ -59,6 +59,8 @@ export function headDistance(sx, y, z) {
   return carve(d, y - NECK_CUT, 1.6); // 頸部底面，邊緣略圓
 }
 
+const COARSE_LEVEL = 4; // 估計頭型時使用的較粗網格（2562 個頂點）
+
 /** 正二十面體細分成球面網格（頂點分布均勻，頭頂沒有極點） */
 export function icosphere(levels) {
   const t = (1 + Math.sqrt(5)) / 2;
@@ -70,6 +72,8 @@ export function icosphere(levels) {
     verts[i] /= l; verts[i + 1] /= l; verts[i + 2] /= l;
   };
   for (let i = 0; i < verts.length; i += 3) norm(i);
+  const parents = []; // 細分出的每個頂點由哪兩個頂點取中點
+  const stages = [{ count: verts.length / 3, faces }];
   for (let level = 0; level < levels; level++) {
     const cache = new Map();
     const mid = (a, b) => {
@@ -79,6 +83,7 @@ export function icosphere(levels) {
         m = verts.length / 3;
         for (let k = 0; k < 3; k++) verts.push(verts[a * 3 + k] + verts[b * 3 + k]);
         norm(m * 3);
+        parents.push(a, b);
         cache.set(key, m);
       }
       return m;
@@ -90,8 +95,13 @@ export function icosphere(levels) {
       next.push(a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca);
     }
     faces = next;
+    stages.push({ count: verts.length / 3, faces });
   }
-  return { directions: new Float32Array(verts), index: new Uint32Array(faces) };
+  const coarse = stages[Math.min(COARSE_LEVEL, levels)];
+  return {
+    directions: new Float32Array(verts), index: new Uint32Array(faces), parents: new Uint32Array(parents),
+    coarse: { count: coarse.count, index: new Uint32Array(coarse.faces) },
+  };
 }
 
 /** 從外側沿著方向往中心找表面，回傳距離中心的長度 */
@@ -107,14 +117,14 @@ function surfaceRadius(dx, dy, dz) {
 
 /** 產生標準頭型（尚未套用個人比例） */
 export function buildBaseHead(levels = 6) {
-  const { directions, index } = icosphere(levels);
+  const { directions, index, parents, coarse } = icosphere(levels);
   const positions = new Float32Array(directions.length);
   for (let i = 0; i < directions.length; i += 3) {
     const r = surfaceRadius(directions[i], directions[i + 1], directions[i + 2]);
     for (let k = 0; k < 3; k++) positions[i + k] = directions[i + k] * r;
   }
   relax(positions, index, 3);
-  return { positions, index };
+  return { positions, index, parents, coarse };
 }
 
 /** 往相鄰頂點的平均位置移動一點，消除耳朵、鼻翼、頸部邊緣的鋸齒 */
@@ -133,7 +143,7 @@ function relax(positions, index, rounds) {
   }
 }
 
-/** 頭型比例：1 = 標準 */
+/** 頭寬、頭長、下顎寬的比例；沒有依照片自動調整時使用 */
 export const DEFAULT_SHAPE = Object.freeze({ width: 1, length: 1, jaw: 1 });
 export const SHAPE_LIMITS = Object.freeze({ width: [0.85, 1.2], length: [0.85, 1.2], jaw: [0.8, 1.2] });
 
@@ -145,6 +155,18 @@ export function applyShape(base, shape, out = new Float32Array(base.length)) {
     out[i] = base[i] * shape.width * jaw;
     out[i + 1] = y;
     out[i + 2] = base[i + 2] * shape.length;
+  }
+  return out;
+}
+
+export function computeNormals(positions, index, out = new Float32Array(positions.length)) {
+  out.fill(0);
+  for (let t = 0; t < index.length; t += 3) {
+    const [a, b, c] = [index[t] * 3, index[t + 1] * 3, index[t + 2] * 3];
+    const ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
+    const vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    for (const v of [a, b, c]) { out[v] += nx; out[v + 1] += ny; out[v + 2] += nz; }
   }
   return out;
 }

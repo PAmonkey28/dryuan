@@ -114,6 +114,38 @@ test('載入照片、拖曳標記、投影到模型上', async (t) => {
   assert.ok(requests.every((u) => u.startsWith(base) || /^(blob|data):/.test(u)), requests.join('\n'));
 });
 
+test('自動貼齊輪廓、手動拖曳輪廓點、調整拍攝角度', async (t) => {
+  const { page, errors } = await open(t);
+  await page.click('#demo');
+  await page.click('.card[data-view=left]');
+  const placed = () => page.evaluate(() => window.__HEAD3D__.model.views.left.contour.filter(Boolean).length);
+  await page.click('#clear-contour');
+  assert.equal(await placed(), 0);
+
+  const dot = () => page.evaluate(() => {
+    const { editor } = window.__HEAD3D__;
+    const r = editor.canvas.getBoundingClientRect();
+    const [x, y] = editor.toScreen(editor.dots()[6]);
+    return [r.x + x, r.y + y];
+  });
+  const a = await dot();
+  await page.mouse.move(...a);
+  await page.mouse.down();
+  await page.mouse.move(a[0] + 8, a[1] - 8, { steps: 3 });
+  await page.mouse.up();
+  const b = await dot();
+  assert.equal(await placed(), 1);
+  assert.ok(Math.abs(b[0] - a[0] - 8) < 1.5 && Math.abs(b[1] - a[1] + 8) < 1.5, `${a} ${b}`);
+
+  await page.click('#snap');
+  assert.ok((await placed()) >= 8);
+  await page.locator('#pose-pitch').fill('20');
+  assert.equal(await page.evaluate(() => window.__HEAD3D__.model.views.left.camera.pitch), 20);
+  await page.click('#pose-auto');
+  assert.ok(Math.abs(await page.evaluate(() => window.__HEAD3D__.model.views.left.camera.pitch)) < 10);
+  assert.deepEqual(errors, []);
+});
+
 test('無法讀取的檔案顯示原因，不影響模型', async (t) => {
   const { page, errors } = await open(t);
   await choose(page, 'front', { name: 'x.heic', mimeType: 'image/heic', buffer: Buffer.from('bad') });
@@ -123,12 +155,31 @@ test('無法讀取的檔案顯示原因，不影響模型', async (t) => {
   assert.deepEqual(errors, []);
 });
 
-test('示範照片：還原頭型比例；放入自己的照片後示範會清除', async (t) => {
+test('示範照片：頭型與貼圖接近真實值；放入自己的照片後示範會清除', async (t) => {
   const { page, errors } = await open(t);
   const file = await photoFile(page, 'top');
   await page.click('#demo');
-  const shape = await page.evaluate(() => window.__HEAD3D__.model.shape);
-  assert.ok(Math.abs(shape.width - 1.06) < 0.01 && Math.abs(shape.length - 0.95) < 0.01, JSON.stringify(shape));
+  const error = await page.evaluate(async () => {
+    const { demoHead, makeDemoPhotos } = await import('./js/io/demo.js');
+    const { model, scene } = window.__HEAD3D__;
+    const truth = demoHead(model.base);
+    const demo = makeDemoPhotos(model, scene);
+    const out = {};
+    for (const k of Object.keys(demo)) {
+      let [sum, n] = [0, 0];
+      for (let i = 0; i < model.count; i += 5) {
+        const facing = [0, 1, 2].reduce((s, c) => s + model.blend[i * 3 + c] * demo[k].basis.dir[c], 0);
+        if (facing < 0.6 || model.base[i * 3 + 1] < -11) continue;
+        const q = demo[k].toPixel(truth.subarray(i * 3, i * 3 + 3));
+        sum += Math.hypot(model.views[k].uv[i * 2] - q[0], model.views[k].uv[i * 2 + 1] - q[1]) / model.views[k].camera.scale;
+        n++;
+      }
+      out[k] = sum / n;
+    }
+    return out;
+  });
+  for (const v of Object.values(error)) assert.ok(v < 0.9, JSON.stringify(error));
+  assert.ok(Object.values(error).reduce((a, b) => a + b) / 5 < 0.45, JSON.stringify(error));
   assert.equal(await page.locator('.card.loaded').count(), 5);
 
   await page.click('.card[data-view=top]');
@@ -211,6 +262,7 @@ test('觸控：單指轉動、單指塗抹、雙指轉動不會留下塗抹', as
 
   await look(page, [0, 1, 0]);
   await page.tap('[data-tool=paint]');
+  await until(page, () => window.__HEAD3D__.ui.tool === 'paint'); // 點擊事件比 tap() 稍晚送達
   const lost = () => page.evaluate(() => window.__HEAD3D__.model.loss.reduce((a, b) => a + b, 0));
   await touch(context, page, [['touchStart', [[x, y]]], ['touchMove', [[x + 20, y]]], ['touchEnd', []]]);
   const painted = await lost();

@@ -1,18 +1,17 @@
 /**
  * warp.js — 平面座標的對位計算（純數學，不依賴 DOM）
  *
- * fitAffine：最小平方仿射（平移、旋轉、兩軸縮放、傾斜），用來估計頭型比例。
  * fitWarp：薄板樣條（thin-plate spline），讓每個標記都落在指定位置，標記之間平滑變化。
  */
 
 /** 高斯消去法解 A·X = B；B 可有多欄。無解時回傳 null */
-export function solve(A, B) {
+export function solve(A, B, tiny = 1e-9) {
   const n = A.length;
   const m = A.map((row, i) => [...row, ...B[i]]);
   for (let c = 0; c < n; c++) {
     let p = c;
     for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
-    if (Math.abs(m[p][c]) < 1e-9) return null;
+    if (Math.abs(m[p][c]) < tiny) return null;
     [m[c], m[p]] = [m[p], m[c]];
     for (let r = 0; r < n; r++) {
       if (r === c) continue;
@@ -23,36 +22,23 @@ export function solve(A, B) {
   return m.map((row, i) => row.slice(n).map((v) => v / row[i]));
 }
 
-/** 回傳 [[ax, ay], [bx, by], [tx, ty]]：out = a·x + b·y + t；點共線時回傳 null */
-export function fitAffine(src, dst) {
-  const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  const B = [[0, 0], [0, 0], [0, 0]];
-  src.forEach((p, i) => {
-    const v = [p[0], p[1], 1];
-    for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 3; c++) A[r][c] += v[r] * v[c];
-      B[r][0] += v[r] * dst[i][0];
-      B[r][1] += v[r] * dst[i][1];
-    }
-  });
-  return solve(A, B);
-}
-
 const S = 0.1; // 模型座標先縮小，計算較穩定
 const kernel = (r2) => (r2 < 1e-12 ? 0 : 0.5 * r2 * Math.log(r2));
 
 /**
  * @param {number[][]} src 模型平面座標
  * @param {number[][]} dst 照片像素座標
+ * @param {number[]} [slack] 每個點容許的偏差；0 表示必須準確通過
  * @returns {((x:number, y:number) => [number, number]) | null}
  */
-export function fitWarp(src, dst) {
+export function fitWarp(src, dst, slack = []) {
   const n = src.length;
   const p = src.map(([x, y]) => [x * S, y * S]);
   const A = Array.from({ length: n + 3 }, () => new Array(n + 3).fill(0));
   const B = Array.from({ length: n + 3 }, (_, i) => (i < n ? [...dst[i]] : [0, 0]));
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) A[i][j] = kernel((p[i][0] - p[j][0]) ** 2 + (p[i][1] - p[j][1]) ** 2);
+    A[i][i] += slack[i] || 0;
     const v = [p[i][0], p[i][1], 1];
     for (let k = 0; k < 3; k++) A[i][n + k] = A[n + k][i] = v[k];
   }

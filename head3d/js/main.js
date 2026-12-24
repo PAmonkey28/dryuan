@@ -1,6 +1,7 @@
 /** main.js — 把介面、模型資料與 3D 場景接在一起 */
 import { HeadModel } from './core/headModel.js';
 import { LEVELS, TEMPLATES } from './core/scalp.js';
+import { snapToPhoto } from './core/contour.js';
 import { balanceTones } from './core/tone.js';
 import { VIEW_KEYS, VIEWS } from './core/views.js';
 import { DEMO_TEMPLATE, makeDemoPhotos } from './io/demo.js';
@@ -12,7 +13,7 @@ const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
 let model, scene, editor;
-const photos = {}; // 角度 → { canvas, pixels }
+const photos = {}; // 角度 → { canvas, pixels（縮小版像素）, scale（縮小比例）, thumb }
 const loads = {}; // 角度 → 最近一次載入的編號，避免較慢的舊照片蓋掉新照片
 const ui = { mode: 'sketch', tool: 'rotate', level: LEVELS[2].value, view: null, filePick: null, template: 'none' };
 
@@ -85,14 +86,15 @@ async function addFile(view, file) {
 }
 
 function setPhoto(view, canvas, points = model.defaultPoints(view, canvas.width, canvas.height)) {
-  const pixels = thumbnail(canvas);
+  const pixels = thumbnail(canvas, 320);
   const c = document.createElement('canvas');
   c.width = pixels.width;
   c.height = pixels.height;
   c.getContext('2d').putImageData(pixels, 0, 0);
-  photos[view] = { canvas, pixels, thumb: c.toDataURL('image/jpeg', 0.8) };
+  const detail = thumbnail(canvas, 720);
+  photos[view] = { canvas, pixels: detail, scale: detail.width / canvas.width, thumb: c.toDataURL('image/jpeg', 0.8) };
+  model.setPhoto(view, points);
   scene.setPhoto(view, canvas);
-  model.setPoints(view, points);
   refreshCards();
 }
 
@@ -100,7 +102,7 @@ function removePhoto(view) {
   closeAlign();
   loads[view] = (loads[view] || 0) + 1;
   delete photos[view];
-  model.setPoints(view, null);
+  model.setPhoto(view, null);
   scene.setPhoto(view, null);
   refreshCards();
   commitAlign();
@@ -112,22 +114,53 @@ function clearDemo() {
   ui.demo = false;
   for (const k of Object.keys(photos)) {
     delete photos[k];
-    model.setPoints(k, null);
+    model.setPhoto(k, null);
     scene.setPhoto(k, null);
   }
-  model.setShape({ width: 1, length: 1 });
+  model.refit();
   chooseTemplate('none');
 }
 
 /** 標記放開後：重新估計頭型、平衡色調 */
 function commitAlign() {
-  if ($('#auto-shape').checked && Object.keys(photos).length) model.setShape(model.estimateShape());
+  model.refit(photos);
   refreshTones();
+  refreshAlign();
+}
+
+/** 對位畫面的角度滑桿與提示 */
+function refreshAlign() {
+  const { view } = ui;
+  if (!view) return;
+  const { camera, pose, contour, points } = model.views[view];
+  const { tilt, turn, markers } = VIEWS[view];
+  for (const [k, names] of [['pitch', tilt], ['yaw', turn]]) {
+    const value = Math.round(camera[k]);
+    $(`#pose-${k}`).value = value;
+    $(`#pose-${k}`).nextElementSibling.textContent = value ? `${names[value > 0 ? 1 : 0]} ${Math.abs(value)}°` : '正對';
+  }
+  $('#pose-auto').disabled = !pose;
+  $('#clear-contour').disabled = !contour.some(Boolean);
+  const odd = points && model.oddMarker(view);
+  const status = $('#align-status');
+  status.classList.toggle('warn', !!odd);
+  status.textContent = odd
+    ? `「${markers[odd.marker].label}」和其他標記不太一致（約差 ${odd.distance.toFixed(1)} 公分），請檢查位置或拍攝角度。`
+    : contour.some(Boolean) ? `已放置 ${contour.filter(Boolean).length} 個輪廓點，可拖曳黃點修正。` : '標記放好後，按「自動貼齊輪廓」讓頭型更接近照片。';
+}
+
+function snapOutline() {
+  const { view } = ui;
+  const { pixels, scale } = photos[view];
+  const n = snapToPhoto(model, view, pixels, scale, photos);
+  refreshTones();
+  refreshAlign();
+  if (n < VIEWS[view].contourAngles.length / 2) toast('頭部邊緣與背景不容易分辨，只找到部分輪廓。可以自己拖曳小圓點到頭部邊緣。');
 }
 
 function refreshTones() {
   const on = $('#balance').checked;
-  const input = Object.fromEntries(Object.entries(photos).map(([k, p]) => [k, { uv: model.views[k].uv, width: p.canvas.width, height: p.canvas.height, pixels: p.pixels }]));
+  const input = Object.fromEntries(Object.entries(photos).map(([k, p]) => [k, { dir: model.views[k].basis.dir, uv: model.views[k].uv, width: p.canvas.width, height: p.canvas.height, pixels: p.pixels }]));
   scene.setGains(on ? balanceTones({ blend: model.blend, photos: input }) : {});
 }
 
@@ -138,8 +171,9 @@ function openAlign(view) {
   $('#align-title').textContent = `${VIEWS[view].label}對位`;
   $('#align-hint').textContent = `把標記拖到照片上對應的位置。${VIEWS[view].hint}。`;
   editor.open(view, photos[view].canvas);
-  scene.flyTo(VIEWS[view].dir);
+  scene.flyTo(model.views[view].basis.dir);
   refreshCards();
+  refreshAlign();
 }
 
 function closeAlign() {
@@ -156,7 +190,7 @@ function changePhoto(action) {
   if (action === 'remove') return removePhoto(view);
   const { canvas } = photos[view];
   if (action === 'rotate') setPhoto(view, rotate90(canvas));
-  if (action === 'mirror') setPhoto(view, mirror(canvas), model.views[view].points);
+  if (action === 'mirror') setPhoto(view, mirror(canvas));
   if (action === 'reset') setPhoto(view, canvas);
   commitAlign();
   editor.open(view, photos[view].canvas);
@@ -171,6 +205,8 @@ function loadDemo() {
     setPhoto(view, canvas, points);
   }
   ui.demo = true;
+  model.refit(photos);
+  for (const view of VIEW_KEYS) snapToPhoto(model, view, photos[view].pixels, photos[view].scale);
   commitAlign();
   chooseTemplate(DEMO_TEMPLATE);
   setMode('photo');
@@ -303,6 +339,9 @@ function start() {
       scene.update(kind, view);
       if (kind === 'shape') {
         for (const k of Object.keys(setShapeInputs)) setShapeInputs[k](Math.round(model.shape[k] * 100));
+        const p = model.proportions();
+        const text = (v) => `${Math.round(v * 100)}%`;
+        $('#proportions').textContent = `與通用頭型相比：頭寬 ${text(p.width)}、頭長 ${text(p.length)}、頭頂高度 ${text(p.height)}`;
         editor.refreshOutline();
       }
       if (kind === 'loss' || kind === 'hair') refreshLoss();
@@ -310,7 +349,7 @@ function start() {
   });
   scene = new HeadScene($('#head-canvas'), model);
   editor = new AlignEditor($('#align-canvas'), model, {
-    onMove: (points) => model.setPoints(ui.view, points),
+    onMove: (points, contour) => model.movePoints(ui.view, points, contour),
     onCommit: commitAlign,
   });
 
@@ -321,8 +360,8 @@ function start() {
   const percent = (v) => `${v}%`;
   for (const k of ['width', 'length', 'jaw']) {
     setShapeInputs[k] = range(`#shape-${k}`, percent, (v) => {
-      if (k !== 'jaw') $('#auto-shape').checked = false;
       model.setShape({ [k]: v / 100 });
+      refreshTones();
     });
     setShapeInputs[k](100);
   }
@@ -333,7 +372,26 @@ function start() {
   $('#file').addEventListener('change', (e) => { if (e.target.files[0]) addFile(ui.filePick, e.target.files[0]); });
   $('#demo').addEventListener('click', loadDemo);
   $('#align-done').addEventListener('click', closeAlign);
-  $('#auto-shape').addEventListener('change', commitAlign);
+  $('#auto-shape').addEventListener('change', (e) => {
+    $('#shape-manual').hidden = e.target.checked;
+    model.setAutoShape(e.target.checked);
+    commitAlign();
+  });
+  $('#snap').addEventListener('click', snapOutline);
+  $('#clear-contour').addEventListener('click', () => {
+    const { points, contour } = model.views[ui.view];
+    model.movePoints(ui.view, points, contour.map(() => null));
+    commitAlign();
+  });
+  const setPose = (pose) => {
+    model.setPose(ui.view, pose);
+    refreshAlign();
+  };
+  for (const k of ['pitch', 'yaw']) {
+    $(`#pose-${k}`).addEventListener('input', () => setPose({ pitch: Number($('#pose-pitch').value), yaw: Number($('#pose-yaw').value) }));
+    $(`#pose-${k}`).addEventListener('change', commitAlign);
+  }
+  $('#pose-auto').addEventListener('click', () => { setPose(null); commitAlign(); });
   $('#balance').addEventListener('change', refreshTones);
   $('#undo').addEventListener('click', () => { model.undo(); markTemplate(null); });
   $('#redo').addEventListener('click', () => { model.redo(); markTemplate(null); });
