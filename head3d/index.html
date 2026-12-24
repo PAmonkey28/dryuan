@@ -26,7 +26,10 @@
         <button id="align-done" class="primary" type="button">完成對位</button>
       </div>
       <div class="canvas-box dark"><canvas id="align-canvas" tabindex="0" aria-label="拖曳標記對準照片；方向鍵微調，中括號鍵切換標記"></canvas></div>
+      <p id="align-status" role="status"></p>
       <div class="pane-tools" role="toolbar" aria-label="對位工具">
+        <button type="button" id="snap" class="primary">自動貼齊輪廓</button>
+        <button type="button" id="clear-contour">清除輪廓點</button>
         <button type="button" data-nudge="smaller">縮小標記</button>
         <button type="button" data-nudge="bigger">放大標記</button>
         <button type="button" data-nudge="ccw">標記左轉</button>
@@ -36,6 +39,11 @@
         <button type="button" data-photo="reset">重設標記</button>
         <button type="button" data-photo="replace">更換照片</button>
         <button type="button" data-photo="remove" class="danger">移除</button>
+      </div>
+      <div class="pose" role="group" aria-label="拍攝角度">
+        <label class="range">鏡頭上下 <input type="range" id="pose-pitch" min="-40" max="40"><output></output></label>
+        <label class="range">鏡頭左右 <input type="range" id="pose-yaw" min="-40" max="40"><output></output></label>
+        <button type="button" id="pose-auto">自動估計</button>
       </div>
     </section>
 
@@ -68,10 +76,13 @@
       <button id="demo" type="button">用示範照片試試看</button>
       <details>
         <summary>頭型比例</summary>
-        <label class="check"><input type="checkbox" id="auto-shape" checked> 依照片標記自動估計</label>
+        <label class="check"><input type="checkbox" id="auto-shape" checked> 依照片自動調整頭型</label>
+        <p class="note" id="proportions"></p>
+        <div id="shape-manual" hidden>
         <label class="range">頭寬 <input type="range" id="shape-width" min="85" max="120"><output></output></label>
         <label class="range">頭長 <input type="range" id="shape-length" min="85" max="120"><output></output></label>
         <label class="range">下顎寬 <input type="range" id="shape-jaw" min="80" max="120"><output></output></label>
+        </div>
       </details>
     </section>
 

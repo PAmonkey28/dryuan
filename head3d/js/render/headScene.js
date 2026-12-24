@@ -4,12 +4,14 @@
  * 只在需要時重繪。日後的頭髮或植髮圖層可用 addLayer() 加入 scene，並讀取 HeadModel 的資料。
  */
 import {
-  BufferAttribute, BufferGeometry, CanvasTexture, Color, Mesh, MOUSE, OrbitControls, OrthographicCamera, PerspectiveCamera,
+  BufferAttribute, BufferGeometry, CanvasTexture, Color, Mesh, MOUSE, OrbitControls, PerspectiveCamera,
   Raycaster, Scene, Spherical, TOUCH, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from '../vendor/three/three.bundle.js';
-import { VIEW_KEYS, VIEWS } from '../core/views.js';
+import { dot } from '../core/pose.js';
+import { VIEW_KEYS } from '../core/views.js';
 import { createHeadMaterial } from './headMaterial.js';
 
+const BLUR = 0.9; // 底色與細節的分界：約 0.9 公分
 const TARGET = new Vector3(0, -1.6, 0);
 
 export class HeadScene {
@@ -81,9 +83,11 @@ export class HeadScene {
 
   #updateUv(view) {
     const texture = this.material.uniforms[`map_${view}`].value;
-    const { warp, uv } = this.model.views[view];
+    const { warp, uv, basis, camera } = this.model.views[view];
     if (!texture || !warp) return;
     const { width, height } = texture.image;
+    this.material.uniforms[`dir_${view}`].value.set(...basis.dir);
+    this.material.uniforms[`lod_${view}`].value = Math.max(0, Math.log2(camera.scale * BLUR));
     const attr = this.geometry.attributes[`uv_${view}`];
     for (let i = 0; i < uv.length; i += 2) {
       attr.array[i] = uv[i] / width;
@@ -144,8 +148,7 @@ export class HeadScene {
   flyTo(dir, instant = false) {
     const from = new Spherical().setFromVector3(this.camera.position.clone().sub(TARGET));
     const to = new Spherical().setFromVector3(new Vector3(...dir));
-    if (dir[0] === 0 && dir[2] === 0) to.theta = 0;
-    to.phi = Math.max(0.02, to.phi);
+    if (dir[1] > 0.9) { to.theta = 0; to.phi = 0.02; } // 俯視時固定讓額頭朝下
     to.theta = from.theta + ((((to.theta - from.theta + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
     to.radius = this.fitDistance;
     // 停掉先前拖曳留下的慣性，否則會偏離目標角度
@@ -212,10 +215,10 @@ export class HeadScene {
   }
 
   /**
-   * 用同一個頭型繪製某個角度的合成「照片」（示範與測試用）
-   * @returns {{canvas:HTMLCanvasElement, toPixel:(plane:number[]) => number[]}}
+   * 從 basis（見 pose.js 的 viewBasis）的方向繪製合成「照片」（示範與測試用）
+   * @returns {{canvas:HTMLCanvasElement, toPixel:(point:number[]) => number[]}}
    */
-  renderSynthetic(view, { positions, loss, width = 900, height = 1100, background, tint = [1, 1, 1] }) {
+  renderSynthetic(basis, { positions, loss, distance = 90, width = 900, height = 1100, background, tint = [1, 1, 1] }) {
     const geometry = this.geometry.clone();
     geometry.setAttribute('position', new BufferAttribute(positions, 3));
     geometry.setAttribute('loss', new BufferAttribute(loss, 1));
@@ -227,12 +230,11 @@ export class HeadScene {
 
     const scale = height / 34;
     const [hw, hh] = [width / scale / 2, height / scale / 2];
-    const cam = new OrthographicCamera(-hw, hw, hh, -hh, 1, 200);
-    const cy = view === 'top' ? 0 : -1.5;
-    const dir = VIEWS[view].dir;
-    if (view === 'top') cam.up.set(0, 0, -1);
-    cam.position.set(dir[0] * 60, dir[1] * 60 + cy, dir[2] * 60);
-    cam.lookAt(0, cy, 0);
+    const cam = new PerspectiveCamera((2 * Math.atan(hh / distance) * 180) / Math.PI, hw / hh, 1, 300);
+    const center = [0, -1.5, 0];
+    cam.up.set(...basis.down.map((v) => -v));
+    cam.position.set(...basis.dir.map((v, i) => v * distance + center[i]));
+    cam.lookAt(...center);
 
     const scene = new Scene();
     scene.background = new Color().setRGB(...background);
@@ -240,6 +242,7 @@ export class HeadScene {
     const target = new WebGLRenderTarget(width, height, { samples: 4 });
     this.renderer.setRenderTarget(target);
     this.renderer.render(scene, cam);
+    // 讀回像素
     const data = new Uint8Array(width * height * 4);
     this.renderer.readRenderTargetPixels(target, 0, 0, width, height, data);
     this.renderer.setRenderTarget(null);
@@ -261,6 +264,11 @@ export class HeadScene {
       }
     }
     g.putImageData(image, 0, 0);
-    return { canvas, toPixel: ([x, y]) => [width / 2 + x * scale, height / 2 + (y + cy) * scale] };
+    const toPixel = (p) => {
+      const q = center.map((v, i) => p[i] - v);
+      const g = scale / (1 - dot(q, basis.dir) / distance);
+      return [width / 2 + dot(q, basis.right) * g, height / 2 + dot(q, basis.down) * g];
+    };
+    return { canvas, toPixel };
   }
 }

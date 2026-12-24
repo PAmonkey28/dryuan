@@ -4,7 +4,7 @@
  * 不同角度的照片曝光與白平衡常常不同，直接拼接會有明顯接縫。
  * 這裡比較兩張照片在模型上重疊的部位，替每張照片估計一組紅綠藍增益。只影響 3D 顯示，不修改照片。
  */
-import { VIEW_KEYS, VIEWS } from './views.js';
+import { VIEW_KEYS } from './views.js';
 
 /** 與著色器相同的混合權重：表面越正對該角度，權重越高 */
 export function viewWeight(dir, nx, ny, nz) {
@@ -16,7 +16,7 @@ export function viewWeight(dir, nx, ny, nz) {
 /**
  * @param {object} p
  * @param {Float32Array} p.blend 混合用法線
- * @param {Object<string,{uv:Float32Array,width:number,height:number,pixels:ImageData}>} p.photos
+ * @param {Object<string,{dir:number[],uv:Float32Array,width:number,height:number,pixels:ImageData}>} p.photos
  *   uv 以原照片像素表示；pixels 可以是縮小版
  * @returns {Object<string, number[]>} 每個角度的 [r, g, b] 增益
  */
@@ -32,7 +32,7 @@ export function balanceTones({ blend, photos }) {
     return [0, 1, 2].map((c) => Math.log(pixels.data[o + c] + 8));
   };
   for (let i = 0; i < blend.length / 3; i += 5) {
-    const seen = keys.filter((k) => viewWeight(VIEWS[k].dir, blend[i * 3], blend[i * 3 + 1], blend[i * 3 + 2]) > 0.05);
+    const seen = keys.filter((k) => viewWeight(photos[k].dir, blend[i * 3], blend[i * 3 + 1], blend[i * 3 + 2]) > 0.05);
     for (let a = 0; a < seen.length; a++) {
       for (let b = a + 1; b < seen.length; b++) {
         const ca = logColor(seen[a], i), cb = logColor(seen[b], i);
